@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ChosenEcho/dsh-drawing/main/icons/icon.svg" width="112" height="112" alt="一起画画 图标"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/ChosenEcho/dsh-drawing/main/icons/icon.png" width="112" height="112" alt="一起画画 图标"></p>
 
 <h1 align="center">一起画画 · dsh-drawing</h1>
 
