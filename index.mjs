@@ -2,6 +2,8 @@ import {createDocument,validateDocument} from './model.mjs'
 import {randomUUID} from 'node:crypto'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {readDrawing,writeDrawing} from './files.mjs'
+// Desktop strips Origin/Fetch-Site after checking its application origin.
+// Retain Host authentication, custom request headers and explicit origin checks.
 export const name='dsh-drawing'
 export const inject=['webServer','workspaceFiles','fs','tools','sessions']
 export function apply(ctx){
@@ -44,7 +46,7 @@ export function apply(ctx){
    })
   }
  })))
- ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/dsh-drawing',auth:'required',async handler(req,res){res.setHeader('Cache-Control','no-store');if(req.method!=='POST'||req.headers['x-dsh-drawing']!=='1'||req.headers['sec-fetch-site']!=='same-origin'||!['http://','https://'].some(s=>req.headers.origin===s+req.headers.host))return res.writeHead(403).end();const send=v=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(v));try{req.setEncoding('utf8');let body='';for await(const chunk of req){body+=chunk;if(body.length>7e6)return res.writeHead(413).end()}const data=JSON.parse(body),sid=data.sessionId;
+ ctx.effect(()=>ctx.webServer.register({kind:'exact',path:'/dsh-drawing',auth:'required',async handler(req,res){res.setHeader('Cache-Control','no-store');if(req.method!=='POST'||req.headers['x-dsh-drawing']!=='1'||(req.headers['sec-fetch-site']!==undefined && req.headers['sec-fetch-site']!=='same-origin')||(req.headers.origin!==undefined && !['http://','https://'].some(s=>req.headers.origin===s+req.headers.host)))return res.writeHead(403).end();const send=v=>res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(v));try{req.setEncoding('utf8');let body='';for await(const chunk of req){body+=chunk;if(body.length>7e6)return res.writeHead(413).end()}const data=JSON.parse(body),sid=data.sessionId;
  if(typeof sid!=='string'||!sid)return send({error:'缺少会话'})
  return await enqueue(sid,async()=>{
   if(data.action==='load')return send(await readDrawing(ctx,sid,data.path))
