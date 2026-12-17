@@ -32,7 +32,14 @@ test('默认名稳定，改名在原目录新建，拒绝覆盖及越目录',asy
   const {m,files}=setup(),name=m.s.displayName
   assert.match(name,/^我的画作-[0-9]{8}-[a-f0-9]{6}\.svg$/)
   await add(m);await m.save()
-  assert.equal(m.s.path,name)
+  assert.equal(m.s.path,'drawings/'+name)
+  await m.save('副本')
+  assert.equal(m.s.path,'drawings/副本.svg')
+  files.set('旧画.svg',files.get(m.s.path))
+  await m.open('旧画.svg');await m.save()
+  assert.equal(m.s.path,'旧画.svg')
+  await m.rename('旧画改名')
+  assert.equal(m.s.path,'旧画改名.svg')
   await m.save('目录/原稿.svg')
   const old=files.get(m.s.path)
   await add(m);await m.rename('副本')
@@ -145,4 +152,22 @@ test('批量绘画整批提交、一步撤销，手动修改后拒绝旧请求',
   assert.equal(m.doc.objects.length,0)
   assert.equal((await m.run({turn:result.snapshot,args:{action:'draw',objects:[circle]}})).code,'CANVAS_CHANGED')
   assert.equal(m.doc.objects.length,0)
+})
+
+test('多笔改绘保留未选图层，缺笔不提交，撤销恢复原顺序',async()=>{
+  const {m}=setup()
+  const stroke=id=>({id,type:'path',stroke:'#111827',fill:'none',strokeWidth:4,d:'M10 10L90 30'})
+  const pen=id=>m.commit({...m.doc,objects:[...m.doc.objects,stroke(id)]},[],'pen')
+  pen('left');await add(m);pen('right')
+  const before=m.doc,keep=before.objects[1]
+  const replace=ids=>m.run({turn:m.snapshot(),args:{action:'replace',ids,objects:[circle,{...circle,x:40}]}})
+  assert.ok((await replace(['left','missing'])).error)
+  assert.equal(m.doc,before)
+  assert.ok((await replace(['right','left'])).success)
+  const [a,b,c]=m.doc.objects
+  assert.equal(c,keep)
+  assert.ok(a.groupId&&a.groupId===b.groupId)
+  m.undo();assert.deepEqual(m.doc.objects,before.objects)
+  m.redo();assert.deepEqual(m.doc.objects,[a,b,c])
+  await m.save()
 })

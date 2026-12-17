@@ -34,3 +34,35 @@ export async function writeDrawing(ctx,sid,path,doc,version){
  const saved=await ctx.fs.writeText(file,svg,replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'},undefined,policy)
  return {version:saved.version,path}
 }
+
+// Desktop FsVersion stores dev:ino:size:mtimeNs:ctimeNs. Other hosts may omit time.
+function modified(entry){
+ const parts=String(entry.version).split(':')
+ const ms=entry.mtimeMs??(parts.length===5?Number(parts[3])/1e6:NaN)
+ return Number.isFinite(ms)&&Math.abs(ms)<8.64e15?Math.floor(ms):null
+}
+export async function listDrawings(ctx,sid,signal){
+ const scope=await ctx.workspaceFiles.scopeOf(sid)
+ if(!scope)throw Error('工作区不可用')
+ const root=await ctx.fs.resolve(scope.workspaceRoot),folders=[{target:root,prefix:''}]
+ const works=[],seen=new Set()
+ let skipped=0
+ for(const {target,prefix} of folders){
+  signal?.throwIfAborted()
+  const key=target.realPath??target
+  if(seen.has(key))continue
+  seen.add(key)
+  for(const entry of await ctx.fs.listDir(target,signal)){
+   const {name,type,target:child,size}=entry
+   if(name.startsWith('.')||name==='node_modules'||name.includes('/')||name.includes(String.fromCharCode(92))||!await ctx.fs.contains(root,child))continue
+   const path=prefix+name
+   if(type==='directory')folders.push({target:child,prefix:path+'/'})
+   if(type!=='file'||!name.toLowerCase().endsWith('.svg')||size>maxBytes)continue
+   signal?.throwIfAborted()
+   try{await readDrawing(ctx,sid,path)}catch{skipped++;continue}
+   works.push({path,modified:modified(entry)})
+  }
+ }
+ works.sort((a,b)=>(b.modified??0)-(a.modified??0)||a.path.localeCompare(b.path))
+ return {works,skipped}
+}

@@ -113,6 +113,131 @@
     return validateDocument(doc);
   }
 
+  // observe.mjs
+  var cached;
+  function measure(doc) {
+    const svg = new DOMParser().parseFromString(toSVG(doc), "image/svg+xml").documentElement;
+    if (svg.localName !== "svg") throw Error("\u753B\u5E03 SVG \u89E3\u6790\u5931\u8D25");
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;contain:strict";
+    host.attachShadow({ mode: "closed" }).append(svg);
+    document.body.append(host);
+    try {
+      const bounds = Array.from(svg.children, (el, i) => {
+        const o = doc.objects[i], b = el.getBBox(), pad = o.stroke === "none" ? 0 : o.strokeWidth / 2;
+        const x = b.x + (o.tx ?? 0), y = b.y + (o.ty ?? 0);
+        const left = Math.floor(x - pad), top = Math.floor(y - pad);
+        return [left, top, Math.ceil(x + b.width + pad) - left, Math.ceil(y + b.height + pad) - top];
+      });
+      return { doc, svg, bounds };
+    } finally {
+      host.remove();
+    }
+  }
+  function near([x, y, w, h], [a, b, c, d], gap = 0) {
+    return x <= a + c + gap && a <= x + w + gap && y <= b + d + gap && b <= y + h + gap;
+  }
+  function union([x, y, w, h], [a, b, c, d]) {
+    const left = Math.min(x, a), top = Math.min(y, b);
+    return [left, top, Math.max(x + w, a + c) - left, Math.max(y + h, b + d) - top];
+  }
+  function candidates(items) {
+    const groups = [];
+    for (const item of items) {
+      const group = { bounds: item.bounds, labels: [item.label] };
+      for (let i = groups.length - 1; i >= 0; i--) {
+        if (!near(groups[i].bounds, group.bounds, 24)) continue;
+        group.bounds = union(groups[i].bounds, group.bounds);
+        group.labels.push(...groups[i].labels);
+        groups.splice(i, 1);
+      }
+      groups.push(group);
+    }
+    return groups;
+  }
+  function mark(ctx, items, [x, y, w, h]) {
+    const sx = ctx.canvas.width / w, sy = ctx.canvas.height / h, used = [];
+    ctx.font = "bold 15px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const { bounds: [a, b, c, d], label } of items) {
+      const px = (a + c / 2 - x) * sx, py = (b + d / 2 - y) * sy;
+      const width = Math.ceil(ctx.measureText(String(label)).width) + 10;
+      const left = Math.max(0, Math.min(ctx.canvas.width - width, Math.round(px - width / 2)));
+      let top = Math.max(0, Math.min(ctx.canvas.height - 22, Math.round(py - 11)));
+      const start = top;
+      let step = 0;
+      while (used.some((box) => near(box, [left, top, width, 22]))) {
+        if (++step > Math.ceil(ctx.canvas.height / 24) * 2) throw Error("\u7F16\u53F7\u8FC7\u5BC6\uFF0C\u8BF7\u7F29\u5C0F\u89C2\u5BDF\u533A\u57DF\u6216\u6307\u5B9A\u5BF9\u8C61");
+        top = start + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 24;
+        if (top < 0 || top + 22 > ctx.canvas.height) {
+          top = start;
+          continue;
+        }
+      }
+      if (top + 22 > ctx.canvas.height) throw Error("\u7F16\u53F7\u8FC7\u5BC6\uFF0C\u8BF7\u7F29\u5C0F\u89C2\u5BDF\u533A\u57DF\u6216\u6307\u5B9A\u5BF9\u8C61");
+      used.push([left, top, width, 22]);
+      ctx.strokeStyle = ctx.fillStyle = "#2446ab";
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(left + width / 2, top + 11);
+      ctx.stroke();
+      ctx.fillRect(left, top, width, 22);
+      ctx.fillStyle = "#fff";
+      ctx.fillText(label, left + width / 2, top + 11);
+    }
+  }
+  async function render(cache, region, labels, items) {
+    const key = JSON.stringify([region, labels ? items.map((o) => o.label) : null]);
+    if (cache.key === key) return cache.image;
+    const [, , w, h] = region, scale = 1280 / Math.max(w, h);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const svg = cache.svg.cloneNode(true);
+    svg.setAttribute("viewBox", region.join(" "));
+    svg.setAttribute("width", canvas.width);
+    svg.setAttribute("height", canvas.height);
+    svg.setAttribute("preserveAspectRatio", "none");
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      if (labels) mark(ctx, items, region);
+      const image = { preview: canvas.toDataURL("image/png").split(",")[1], pixels: [canvas.width, canvas.height] };
+      cache.key = key;
+      cache.image = image;
+      return image;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function observeDrawing(doc, args) {
+    const { width, height } = doc, region = args.region ?? [0, 0, width, height];
+    if (!Array.isArray(region) || region.length !== 4 || !region.every(Number.isFinite) || region[0] < 0 || region[1] < 0 || region[2] < 1 || region[3] < 1 || region[0] + region[2] > width || region[1] + region[3] > height)
+      throw Error("\u89C2\u5BDF\u533A\u57DF\u8D85\u51FA\u753B\u5E03\u6216\u5C3A\u5BF8\u65E0\u6548");
+    const ids = args.ids && new Set(args.ids);
+    if (ids && doc.objects.filter((o) => ids.has(o.id)).length !== ids.size) throw Error("\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u56FE\u5F62");
+    if (cached?.doc !== doc) cached = measure(doc);
+    const batch = doc.lastStroke?.batch;
+    const items = [];
+    doc.objects.forEach((o, i) => {
+      const bounds = cached.bounds[i];
+      if (ids && !ids.has(o.id) || args.region && !near(bounds, region)) return;
+      const { id, type, stroke, fill, origin = "unknown", editedBy, strokeBatch, groupId, order } = o;
+      const info = args.full || ids ? o : { id, type, stroke, fill, origin, editedBy, strokeBatch, groupId, order };
+      items.push({ ...info, label: i + 1, bounds });
+    });
+    const recent = items.filter((o) => batch && o.strokeBatch === batch);
+    const image = await render(cached, region, args.labels, items);
+    return { ...image, region, document: { width, height, objects: items }, recentPen: recent.map((o) => o.label), candidates: candidates(recent) };
+  }
+
   // state.mjs
   var token = () => crypto.randomUUID();
   async function deliverDrawingJob(call, id, execute) {
@@ -280,7 +405,18 @@
       stash();
       autosave();
     }
-    function commit(next, selected = []) {
+    function commit(next, selected = [], source = "user") {
+      const prior = new Map(doc.objects.map((o) => [o.id, o]));
+      const now = Date.now(), last = doc.lastStroke;
+      const batch = source === "pen" && last && now >= last.time && now - last.time < 3e4 ? last.batch : s.revision + 1;
+      const actor = source === "ai" ? "ai" : "user";
+      next = { ...next, lastStroke: source === "pen" ? { batch, time: now } : void 0, objects: next.objects.map((o) => {
+        const prev = prior.get(o.id);
+        if (prev === o) return o;
+        const origin = prev ? prev.origin ?? "unknown" : actor;
+        const strokeBatch = prev ? prev.strokeBatch : source === "pen" ? batch : void 0;
+        return { ...o, origin, strokeBatch, editedBy: actor, order: prev ? prev.order : s.revision + 1 };
+      }) };
       validateDocument(next);
       history = history.slice(0, cursor + 1);
       history.push(next);
@@ -325,8 +461,10 @@
       });
       return next;
     }
-    async function save(path, manual = true, expectedRevision, active = () => true) {
-      path = path?.trim() || s.path || s.displayName;
+    async function save(path, manual = true, expectedRevision, active = () => true, keepDirectory = false) {
+      path = path?.trim() || s.path || "drawings/" + s.displayName;
+      if (!keepDirectory && path !== s.path && !path.includes("/") && !path.includes(String.fromCharCode(92))) path = "drawings/" + path;
+      if (!path.toLowerCase().endsWith(".svg")) path += ".svg";
       clearTimeout(timer);
       const requestGeneration = generation, requestPath = s.path;
       return serial(async () => {
@@ -366,7 +504,7 @@
         const path = s.path.slice(0, s.path.length - filename(s.path).length) + stem + ".svg";
         if (path === s.path) return false;
         const old = s.path;
-        const out = await save(path);
+        const out = await save(path, true, void 0, () => true, !!s.path);
         if (old && !s.dirty) set({ status: "\u5DF2\u53E6\u5B58\u4E3A " + s.displayName + "\uFF0C\u539F\u6587\u4EF6\u5DF2\u4FDD\u7559" });
         return out;
       } catch (e) {
@@ -453,13 +591,18 @@
       }
     }
     function snapshot() {
-      return { generation, revision: s.revision, visible: s.visible, target: s.path || s.displayName };
+      return { generation, revision: s.revision, visible: s.visible, target: s.path || "drawings/" + s.displayName };
     }
     async function view() {
       await call("view", { path: s.path, version: s.fileVersion, ...snapshot() });
     }
     function edit(a) {
-      const objects = [...doc.objects], index = objects.findIndex((o) => o.id === a.id), old = objects[index];
+      const targets = a.action === "replace" ? a.ids ?? [a.id] : [a.id];
+      const ids = new Set(targets);
+      let objects = [...doc.objects];
+      const index = objects.findIndex((o) => ids.has(o.id)), old = objects[index];
+      if (a.action === "replace" && (!ids.size || ids.size !== targets.length || objects.filter((o) => ids.has(o.id)).length !== ids.size))
+        throw Object.assign(Error("\u66FF\u6362\u76EE\u6807\u7F3A\u5931\u6216\u91CD\u590D"), { code: "INVALID_TARGET_ID" });
       if (a.action !== "draw" && !old) throw Object.assign(Error("\u627E\u4E0D\u5230\u76EE\u6807\u56FE\u5F62"), { code: "TARGET_NOT_FOUND" });
       let changedIds = [a.id], object;
       switch (a.action) {
@@ -471,7 +614,7 @@
         case "draw":
         case "replace": {
           if (!Array.isArray(a.objects) || !a.objects.length) throw Error("\u7F3A\u5C11\u56FE\u5F62");
-          const group = old ? a.objects.length > 1 ? compactId() : old.groupId : void 0;
+          const group = old ? a.objects.length > 1 ? compactId() : ids.size === 1 ? old.groupId : void 0 : void 0;
           const parts = a.objects.map((o, i) => {
             try {
               checkFields(o, o?.type, true);
@@ -482,8 +625,10 @@
               throw Object.assign(Error("\u7B2C " + (i + 1) + " \u4E2A\u56FE\u5F62\uFF1A" + e.message), { code: "INVALID_OBJECT" });
             }
           });
-          if (old) objects.splice(index, 1, ...parts);
-          else objects.push(...parts);
+          if (old) {
+            objects = objects.filter((o) => !ids.has(o.id));
+            objects.splice(index, 0, ...parts);
+          } else objects.push(...parts);
           changedIds = parts.map((o) => o.id);
           break;
         }
@@ -502,11 +647,11 @@
         default:
           throw Error("\u672A\u77E5\u7ED8\u753B\u64CD\u4F5C");
       }
-      commit({ ...doc, objects });
+      commit({ ...doc, objects }, [], "ai");
       return { changedIds };
     }
     async function execute(a, ctx, active) {
-      if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.visible !== void 0 && ctx.visible !== s.visible || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
+      if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.visible !== void 0 && ctx.visible !== s.visible || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
         throw Object.assign(Error("\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u672C\u6B21\u64CD\u4F5C\u5DF2\u505C\u6B62"), { code: "CANVAS_CHANGED" });
       if (a.action === "open") {
         if (!await open(a.path, active)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
@@ -515,7 +660,11 @@
       }
       if (a.action === "state" || a.action === "read") {
         if (a.action === "state") visibility(true);
-        return { path: s.path, displayName: s.displayName, visible: s.visible, dirty: s.dirty, selected: s.selected, document: doc };
+        const before = doc, viewId = generation, selected = s.selected;
+        const observation = await observeDrawing(before, a);
+        if (!active() || doc !== before || viewId !== generation || selected !== s.selected)
+          throw Object.assign(Error("\u89C2\u5BDF\u671F\u95F4\u753B\u5E03\u6216\u9009\u533A\u53D1\u751F\u53D8\u5316"), { code: "CANVAS_CHANGED" });
+        return { path: s.path, displayName: s.displayName, visible: s.visible, dirty: s.dirty, selected, ...observation };
       }
       if (a.action === "save" || a.action === "close") {
         const before = generation, revision = s.revision;
@@ -586,7 +735,7 @@
   function createDrawingUI(React, model, show, insertInstruction) {
     const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = React;
     const uid = () => crypto.randomUUID();
-    const icons = { select: "M4 3l13 8-6 1-3 6z", pen: "M4 15L14 5l3 3L7 18H3v-4M12 7l3 3", erase: "M3 12l8-9 7 7-8 9H8zM7 8l7 7", shape: "M4 4h12v12H4z", text: "M3 4h14M10 4v14M7 18h6", undo: "M7 5L3 9l4 4M3 9h8a6 6 0 010 12", redo: "M13 5l4 4-4 4M17 9H9a6 6 0 000 12", pan: "M7 10V5a1 1 0 012 0v5-7a1 1 0 012 0v7-6a1 1 0 012 0v6-3a1 1 0 012 0v7l-3 5H8l-5-7a1 1 0 012-1z", file: "M4 3h8l4 4v11H4zM12 3v5h4", fit: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" };
+    const icons = { select: "M4 4.5l13 8-6 1-3 6z", pen: "M3 15L13 5l4 4L7 19H3zM11 7l4 4", erase: "M2.5 13l8-9 7 7-8 9h-2zM6.5 8.5l7 7", shape: "M4 6h12v12H4z", text: "M3 5h14M10 5v14M7 19h6", undo: "M7 5L3 9l4 4M3 9h8a6 6 0 010 12", redo: "M13 5l4 4-4 4M17 9H9a6 6 0 000 12", pan: "M8 11.5V6.5a1 1 0 012 0v5-7a1 1 0 012 0v7-6a1 1 0 012 0v6-3a1 1 0 012 0v7l-3 5H9l-5-7a1 1 0 012-1z", file: "M4 3h8l4 4v11H4zM12 3v5h4", fit: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" };
     const icon = (name) => h("svg", { width: 16, height: 16, viewBox: "0 0 20 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: icons[name] || icons.shape }));
     const css = ".dsh-drawing{display:flex;flex-direction:column;height:100%;min-width:0;position:relative;color:var(--dsw-alias-label-primary,currentColor);font-size:13px;line-height:1.4;--dd-focus:var(--dsw-alias-link,#2563eb);container-type:inline-size;overflow:hidden}.dsh-drawing *{box-sizing:border-box}.dsh-drawing button,.dsh-drawing input{font:inherit;color:inherit}.dsh-drawing button{height:32px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:transparent;padding:0 8px;cursor:pointer}.dsh-drawing button:hover{background:color-mix(in srgb,currentColor 10%,transparent)}.dsh-drawing button:focus-visible,.dsh-drawing input:focus-visible{outline:2px solid var(--dsw-alias-link,#2563eb);outline-offset:2px}.dsh-drawing button[aria-pressed=true]{background:color-mix(in srgb,var(--dsw-alias-link,#2563eb) 16%,transparent)}.dd-toolbar,.dd-properties{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);flex-wrap:wrap}.dd-group,.dd-file,.dd-colors,.dd-zoom{display:flex;align-items:center;gap:4px}.dd-file{margin-left:auto}.dd-toolbar button{width:32px;padding:0}.dd-toolbar .dd-file button{width:auto}.dd-properties{min-height:40px;overflow:auto}.dd-properties input[type=color]{width:28px;height:28px;padding:2px;border:1px solid currentColor;border-radius:6px}.dd-properties input[type=range]{width:100px;accent-color:var(--dsw-alias-link,#2563eb)}.dd-swatch{width:22px!important;height:22px!important;padding:0!important;border-radius:50%!important}.dd-workspace{position:relative;flex:1;min-height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:color-mix(in srgb,currentColor 5%,transparent);touch-action:none}.dd-workspace>svg{box-shadow:0 5px 18px #0002}.dd-empty{position:absolute;text-align:center;color:#475569;background:#fff;border-radius:8px;pointer-events:none}.dd-empty strong{display:block;color:inherit;font-size:16px;margin-bottom:4px}.dd-pop{position:absolute;z-index:5;right:8px;top:45px;min-width:180px;max-height:min(70vh,420px);overflow:auto;padding:5px;background:var(--dsw-alias-button-floating-fill,#fff);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:9px;box-shadow:0 12px 30px #0004}.dd-pop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0}.dd-pop hr{border:0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}.dd-muted{opacity:.65;padding:4px 8px}.dd-recent img{object-fit:contain;background:#fff}.dd-selection,.dd-notice{position:absolute;z-index:4;left:8px;bottom:38px;display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--dsw-alias-button-floating-fill,#fff);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;box-shadow:0 5px 18px #0002}.dd-notice{left:auto;right:8px}.dsh-drawing footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;padding:4px 8px;font-size:12px;opacity:.85}.dd-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#0003}.dd-dialog{width:min(360px,calc(100% - 24px));padding:16px;border-radius:10px;background:var(--dsw-alias-button-floating-fill,#fff);box-shadow:0 16px 40px #0005}.dd-dialog h2{font-size:15px;margin:0 0 12px}.dd-dialog input{width:100%;height:34px;padding:6px 8px;border:1px solid currentColor;border-radius:6px;background:transparent}.dd-dialog-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:14px}.dd-pop{max-width:calc(100% - 16px)}.dd-recent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-pop .dd-recent{height:46px}.dd-file button:first-child{padding:0 9px}.dd-file button:last-child{width:32px}.dd-properties label{display:flex;align-items:center;gap:6px}.dd-selection{max-width:calc(100% - 16px);flex-wrap:wrap}.dd-zoom{flex-shrink:0}.dd-zoom button{height:27px}.dd-empty{padding:12px}@container(max-width:420px){.dd-zoom button{padding:0 3px}.dd-properties{gap:4px}.dd-toolbar{gap:4px}.dd-toolbar button{width:29px}.dd-empty strong{font-size:14px}.dd-empty span{font-size:12px}.dd-pop{top:80px}.dd-selection{font-size:12px}}";
     const theme = `
@@ -597,8 +746,17 @@
 .dsh-drawing .dd-dialog input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;padding:8px 12px;width:100%;height:40px}
 .dsh-drawing :is(.dd-file button:first-child,.dd-dialog-actions button:last-child):not(.dd-swatch){background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-inverted);padding:0 16px;min-height:36px;font-weight:500}
 
+.dd-dialog.dd-gallery{width:min(596px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:14px;overflow:auto}
+.dd-gallery h2,.dd-gallery input{margin:0}
+.dd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:6px;overflow:auto;max-height:420px;min-height:112px}
+.dsh-drawing .dd-grid button{display:grid;height:auto;padding:8px;gap:5px;text-align:left;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dd-grid span,.dd-grid small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dd-grid small{color:var(--dsw-alias-label-secondary);font-size:11px}
+.dd-thumbnail{aspect-ratio:3/2;display:grid;place-items:center;background:white;border-radius:6px;color:#666}
+.dd-thumbnail img{width:100%;height:100%;object-fit:contain;min-height:0}
 .dd-backdrop{background:var(--dsw-alias-bg-mask-1)}.dd-dialog label{display:block;font-weight:500}.dd-dialog input{margin-top:8px}.dd-dialog p{line-height:1.5;font-size:13px;overflow-wrap:anywhere}.dd-error{color:var(--dsw-alias-state-error-primary)}.dd-dialog input[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}.dsh-drawing{background:var(--dsw-alias-bg-base)}
 .dsh-drawing button[aria-pressed=true]:not(.dd-swatch){background:var(--dsw-alias-interactive-bg-active);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
+.dsh-drawing .dd-toolbar .dd-group button{display:grid;place-items:center;padding:0}
 .dd-toolbar,.dd-properties{border-color:var(--dsw-alias-border-l1);padding:8px}
 .dd-toolbar .dd-group+.dd-group{border-left:1px solid var(--dsw-alias-border-l1);padding-left:6px}
 .dd-workspace{background:var(--dsw-alias-bg-layer-1)}
@@ -609,6 +767,88 @@
 .dsh-drawing footer{color:var(--dsw-alias-label-secondary);opacity:1;flex-wrap:wrap}
 @container(max-width:420px){.dd-empty strong{font-size:16px}.dd-empty{font-size:12px}}
 `;
+    function Preview({ m, path }) {
+      const ref = useRef(null), [src, setSrc] = useState("");
+      useEffect(() => {
+        let active = true;
+        const observer = new IntersectionObserver(([entry]) => {
+          if (!entry.isIntersecting) return;
+          observer.disconnect();
+          m.call("load", { path }).then(({ document: document2 }) => {
+            if (active) setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(toSVG(document2)));
+          }).catch(() => {
+            if (active) setSrc(null);
+          });
+        }, { rootMargin: "80px" });
+        observer.observe(ref.current);
+        return () => {
+          active = false;
+          observer.disconnect();
+        };
+      }, [m, path]);
+      return h("span", { ref, className: "dd-thumbnail" }, src ? h("img", { alt: "", src }) : src === null ? "\u9884\u89C8\u4E0D\u53EF\u7528" : "");
+    }
+    function Gallery({ m, popup, close, busy, open, error }) {
+      const [items, setItems] = useState(null), [query, setQuery] = useState(""), [selected, select] = useState("");
+      const [failure, setFailure] = useState(""), [refresh, reload] = useState(0);
+      useEffect(() => {
+        let active = true;
+        setFailure("");
+        setItems(null);
+        select("");
+        m.call("list").then((data) => {
+          if (active) setItems(data);
+        }).catch((e) => {
+          if (active) setFailure(e.message);
+        });
+        return () => {
+          active = false;
+        };
+      }, [m, refresh]);
+      const matches = items?.works.filter((w) => w.path.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+      return h(
+        "div",
+        { className: "dd-backdrop", onPointerDown: (e) => {
+          if (e.target === e.currentTarget) close();
+        } },
+        h(
+          "div",
+          { ref: popup, className: "dd-dialog dd-gallery", role: "dialog", "aria-modal": true, "aria-label": "\u6253\u5F00\u4F5C\u54C1" },
+          h("h2", null, "\u6253\u5F00\u4F5C\u54C1"),
+          h("input", { type: "search", "aria-label": "\u641C\u7D22\u4F5C\u54C1", placeholder: "\u641C\u7D22\u4F5C\u54C1", value: query, disabled: busy, onChange: (e) => {
+            setQuery(e.target.value);
+            select("");
+          } }),
+          failure ? h("div", { role: "alert", className: "dd-error" }, failure, h("button", { onClick: () => reload(refresh + 1) }, "\u91CD\u65B0\u52A0\u8F7D")) : !matches.length ? h("p", { role: "status", className: "dd-muted" }, !items ? "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\u2026" : query ? "\u6CA1\u6709\u5339\u914D\u7684\u4F5C\u54C1" : "\u5DE5\u4F5C\u533A\u6682\u65E0\u53EF\u7F16\u8F91\u7684\u4F5C\u54C1") : h("div", { className: "dd-grid" }, matches.map(({ path, modified }) => {
+            const parts = path.split("/"), name = parts.pop().slice(0, -4);
+            return h(
+              "button",
+              {
+                key: path,
+                type: "button",
+                title: path,
+                "aria-pressed": selected === path,
+                disabled: busy,
+                onClick: () => select(path),
+                onDoubleClick: () => open(path),
+                onKeyDown: (e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    open(path);
+                  }
+                }
+              },
+              h(Preview, { path, m }),
+              h("span", null, name),
+              h("small", null, parts.join("/") || "\u5DE5\u4F5C\u533A", modified != null ? " \xB7 " + new Date(modified).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "")
+            );
+          })),
+          items?.skipped > 0 && h("small", { className: "dd-muted" }, "\u6709 " + items.skipped + " \u4E2A SVG \u65E0\u6CD5\u8BFB\u53D6\u6216\u7F16\u8F91"),
+          error && h("div", { className: "dd-error", role: "alert" }, error),
+          h("div", { className: "dd-dialog-actions" }, h("button", { onClick: close, disabled: busy }, "\u53D6\u6D88"), h("button", { disabled: busy || !selected, onClick: () => open(selected) }, busy ? "\u6253\u5F00\u4E2D\u2026" : "\u6253\u5F00"))
+        )
+      );
+    }
     function Body({ sessionId, inputActions }) {
       const m = model(sessionId), s = useSyncExternalStore(m.sub, () => m.s), host = useRef(), root = useRef(), drag = useRef(), popup = useRef(), input = useRef(), returnTo = useRef(), individual = useRef(null);
       const [discard, setDiscard] = useState(null), [menu, setMenu] = useState(""), [dialog, setDialog] = useState(null), [view, setView] = useState({ scale: null, x: 0, y: 0 }), [colors, setColors] = useState(["#2463eb", "#111827", "#ef4444", "#f59e0b", "#16a34a"]), [flash, setFlash] = useState([]), [size, setSize] = useState({ w: 700, h: 500 });
@@ -686,16 +926,16 @@
         setMenu("");
         setDialog({ title, value, save, revision: s.revision, path: s.path });
       }
-      async function confirmDialog(e) {
-        e.preventDefault();
+      async function confirmDialog(e, path) {
+        e?.preventDefault();
         if (dialog.busy) return;
-        const current = dialog, value = input.current.value.trim();
+        const current = dialog, value = path ?? input.current.value.trim();
         const fail = (error) => setDialog((d) => d?.save === current.save ? { ...d, busy: false, error } : d);
         if (!value) {
           fail("\u8BF7\u8F93\u5165" + (dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u8DEF\u5F84\u6216\u540D\u79F0"));
           return;
         }
-        if (dialog.path !== m.s.path || dialog.revision !== m.s.revision) {
+        if (dialog.revision !== m.s.revision || dialog.path !== m.s.path && dialog.title !== "\u6253\u5F00\u4F5C\u54C1") {
           fail("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u53D6\u6D88\u540E\u91CD\u65B0\u64CD\u4F5C");
           return;
         }
@@ -754,7 +994,7 @@
           }
           return;
         }
-        if (e.target.matches("input,textarea")) return;
+        if (dialog || e.target.matches("input,textarea")) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
           e.preventDefault();
           run(() => e.shiftKey ? m.redo() : m.undo());
@@ -798,8 +1038,8 @@
         let ids = [];
         if (s.tool === "select" && !old) {
           const el = host.current.querySelector("[data-canvas]");
-          const candidates = Array.from(el.querySelectorAll("[data-id]")).filter((x) => x.tagName.toLowerCase() === "path");
-          const found = candidates.find((x) => {
+          const candidates2 = Array.from(el.querySelectorAll("[data-id]")).filter((x) => x.tagName.toLowerCase() === "path");
+          const found = candidates2.find((x) => {
             try {
               return x.isPointInStroke(new DOMPoint(e.clientX, e.clientY).matrixTransform(x.getScreenCTM().inverse()));
             } catch {
@@ -891,7 +1131,7 @@
             if (d.delta && Math.abs(d.delta.dx) + Math.abs(d.delta.dy) > 0.1) m.transformSelection(d.delta, d.revision);
             return;
           }
-          if (d.next) m.commit({ ...doc, objects: [...doc.objects, d.next] });
+          if (d.next) m.commit({ ...doc, objects: [...doc.objects, d.next] }, [], d.tool);
         });
       }
       function eraseAt(d, p) {
@@ -902,7 +1142,7 @@
           return Math.hypot(q.x - from.x - t * dx, q.y - from.y - t * dy);
         };
         d.objects = d.objects.flatMap((o) => {
-          const tx = o.tx ?? 0, ty = o.ty ?? 0, limit = radius + o.strokeWidth / 2, near = (q) => distance({ x: q.x + tx, y: q.y + ty }) <= limit;
+          const tx = o.tx ?? 0, ty = o.ty ?? 0, limit = radius + o.strokeWidth / 2, near2 = (q) => distance({ x: q.x + tx, y: q.y + ty }) <= limit;
           if (o.type === "path" && /^\s*M\s*[-+\d.]/.test(o.d) && /^\s*M[-+0-9eE.,\s]+(?:L[-+0-9eE.,\s]+)*\s*$/.test(o.d)) {
             const values = o.d.match(/[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [], points = [];
             for (let i = 0; i + 1 < values.length; i += 2) points.push({ x: values[i], y: values[i + 1] });
@@ -914,7 +1154,7 @@
               const a = points[Math.max(0, i - 1)], b = points[i], count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
               for (let j = i ? 1 : 0; j <= count; j++) {
                 const q = { x: a.x + (b.x - a.x) * j / count, y: a.y + (b.y - a.y) * j / count };
-                if (near(q)) {
+                if (near2(q)) {
                   hit2 = true;
                   if (part.length > 1) parts.push(part);
                   part = [];
@@ -931,7 +1171,7 @@
           let hit = false;
           if (typeof el.getTotalLength === "function") {
             const len = el.getTotalLength(), count = Math.max(1, Math.ceil(len / 3));
-            for (let i = 0; i <= count && !hit; i++) hit = near(el.getPointAtLength(len * i / count));
+            for (let i = 0; i <= count && !hit; i++) hit = near2(el.getPointAtLength(len * i / count));
           }
           if (!hit && o.fill !== "none" && typeof el.isPointInFill === "function") {
             const count = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 3));
@@ -977,7 +1217,7 @@
         run(fn);
       }, { role: "menuitem" });
       const field = (title, value, save) => () => ask(title, value, save);
-      const fileMenu = h("div", { ref: popup, className: "dd-pop", role: "menu", "aria-label": "\u6587\u4EF6\u83DC\u5355" }, menuAction("\u65B0\u5EFA\u4F5C\u54C1", () => m.newDocument()), menuAction("\u6253\u5F00\u4F5C\u54C1", field("\u6253\u5F00\u4F5C\u54C1", s.input ?? "", (v) => m.open(v))), menuAction("\u4FDD\u5B58\u4F5C\u54C1", () => m.save()), menuAction("\u53E6\u5B58\u4E3A", field("\u53E6\u5B58\u4E3A", s.path || s.displayName, (v) => m.save(v))), menuAction("\u91CD\u547D\u540D\u4F5C\u54C1", field("\u91CD\u547D\u540D\u4F5C\u54C1", s.displayName, (v) => m.rename(v))), menuAction("\u5BFC\u51FA SVG", () => download(toSVG(doc), filename2(s.displayName, "svg"))), menuAction("\u5BFC\u51FA PNG", () => downloadPNG(doc, filename2(s.displayName, "png"), m.set)), h("hr"), h("div", { className: "dd-muted" }, "\u6700\u8FD1\u4F5C\u54C1"), ...(s.recent ?? []).map((item) => {
+      const fileMenu = h("div", { ref: popup, className: "dd-pop", role: "menu", "aria-label": "\u6587\u4EF6\u83DC\u5355" }, menuAction("\u65B0\u5EFA\u4F5C\u54C1", () => m.newDocument()), menuAction("\u6253\u5F00\u4F5C\u54C1", field("\u6253\u5F00\u4F5C\u54C1", "", (v) => m.open(v))), menuAction("\u4FDD\u5B58\u4F5C\u54C1", () => m.save()), menuAction("\u53E6\u5B58\u4E3A", field("\u53E6\u5B58\u4E3A", s.displayName.slice(0, -4) + " \u526F\u672C", (v) => m.save(v))), menuAction("\u91CD\u547D\u540D\u4F5C\u54C1", field("\u91CD\u547D\u540D\u4F5C\u54C1", s.displayName, (v) => m.rename(v))), menuAction("\u5BFC\u51FA SVG", () => download(toSVG(doc), filename2(s.displayName, "svg"))), menuAction("\u5BFC\u51FA PNG", () => downloadPNG(doc, filename2(s.displayName, "png"), m.set)), h("hr"), h("div", { className: "dd-muted" }, "\u6700\u8FD1\u4F5C\u54C1"), ...(s.recent ?? []).map((item) => {
         const r = typeof item === "string" ? { path: item, name: item } : item;
         return h("button", { key: r.path, type: "button", className: "dd-recent", role: "menuitem", title: r.path, onClick: () => {
           close();
@@ -1021,9 +1261,10 @@
         menu === "file" && fileMenu,
         menu === "shape" && shapeMenu,
         discard && h("div", { className: "dd-backdrop" }, h("div", { ref: popup, className: "dd-dialog", role: "alertdialog", "aria-modal": true, "aria-label": "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539" }, h("h2", null, "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1F"), h("p", null, "\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5C06\u4E22\u5931\u3002"), h("div", { className: "dd-dialog-actions" }, button("\u4FDD\u7559\u4FEE\u6539", () => resolveDiscard(false)), button("\u653E\u5F03\u4FEE\u6539", () => resolveDiscard(true))))),
-        dialog && !discard && h("div", { className: "dd-backdrop", onPointerDown: (e) => {
+        dialog?.title === "\u6253\u5F00\u4F5C\u54C1" && !discard && h(Gallery, { key: sessionId, m, popup, close, busy: dialog.busy, error: dialog.error, open: (path) => confirmDialog(null, path) }),
+        dialog && dialog.title !== "\u6253\u5F00\u4F5C\u54C1" && !discard && h("div", { className: "dd-backdrop", onPointerDown: (e) => {
           if (e.target === e.currentTarget) close();
-        } }, h("form", { ref: popup, className: "dd-dialog", role: "dialog", "aria-modal": true, "aria-label": dialog.title, onSubmit: confirmDialog }, h("h2", null, dialog.title), h("label", null, dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "\u4F5C\u54C1\u540D\u79F0" : "\u5DE5\u4F5C\u533A\u8DEF\u5F84", h("input", { ref: input, "aria-label": dialog.title, "aria-invalid": !!dialog.error, "aria-describedby": "dd-dialog-help-" + sessionId, defaultValue: dialog.value, disabled: dialog.busy, maxLength: dialog.title.includes("\u6587\u5B57") ? 1e4 : 4096 })), h("p", { id: "dd-dialog-help-" + sessionId, className: dialog.error ? "dd-error" : "dd-muted", role: dialog.error ? "alert" : void 0 }, dialog.error || (dialog.title.includes("\u6587\u5B57") ? "" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "" : "\u4F8B\u5982 \u4F5C\u54C1.svg")), h("div", { className: "dd-dialog-actions" }, button("\u53D6\u6D88", close, { disabled: dialog.busy }), h("button", { type: "submit", disabled: dialog.busy }, dialog.busy ? "\u5904\u7406\u4E2D\u2026" : dialog.title === "\u6253\u5F00\u4F5C\u54C1" ? "\u6253\u5F00" : dialog.title === "\u53E6\u5B58\u4E3A" ? "\u4FDD\u5B58" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "\u91CD\u547D\u540D" : "\u5E94\u7528"))))
+        } }, h("form", { ref: popup, className: "dd-dialog", role: "dialog", "aria-modal": true, "aria-label": dialog.title, onSubmit: confirmDialog }, h("h2", null, dialog.title), h("label", null, dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u540D\u79F0", h("input", { ref: input, "aria-label": dialog.title, "aria-invalid": !!dialog.error, "aria-describedby": "dd-dialog-help-" + sessionId, defaultValue: dialog.value, disabled: dialog.busy, maxLength: dialog.title.includes("\u6587\u5B57") ? 1e4 : 4096 })), h("p", { id: "dd-dialog-help-" + sessionId, className: dialog.error ? "dd-error" : "dd-muted", role: dialog.error ? "alert" : void 0 }, dialog.error || (dialog.title.includes("\u6587\u5B57") ? "" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "" : "\u9ED8\u8BA4\u4FDD\u5B58\u5230 drawings/\uFF0C\u53EF\u4E0D\u586B\u6269\u5C55\u540D")), h("div", { className: "dd-dialog-actions" }, button("\u53D6\u6D88", close, { disabled: dialog.busy }), h("button", { type: "submit", disabled: dialog.busy }, dialog.busy ? "\u5904\u7406\u4E2D\u2026" : dialog.title === "\u6253\u5F00\u4F5C\u54C1" ? "\u6253\u5F00" : dialog.title === "\u53E6\u5B58\u4E3A" ? "\u4FDD\u5B58" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "\u91CD\u547D\u540D" : "\u5E94\u7528"))))
       );
     }
     function filename2(path, ext) {

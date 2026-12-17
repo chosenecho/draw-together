@@ -1,6 +1,8 @@
+import {observeDrawing} from './observe.mjs'
 import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
 
 const token=()=>crypto.randomUUID()
+
 // Retry delivery only. The operation must run at most once.
 export async function deliverDrawingJob(call,id,execute){
   const owner={id,token:token()}
@@ -121,7 +123,18 @@ export function createDrawingModel(sid){
     set({dirty:true,revision:doc.version,status:'未保存',selected,changedIds:[]})
     stash();autosave()
   }
-  function commit(next,selected=[]){
+  function commit(next,selected=[],source='user'){
+    const prior=new Map(doc.objects.map(o=>[o.id,o]))
+    const now=Date.now(),last=doc.lastStroke
+    const batch=source==='pen'&&last&&now>=last.time&&now-last.time<30000?last.batch:s.revision+1
+    const actor=source==='ai'?'ai':'user'
+    next={...next,lastStroke:source==='pen'?{batch,time:now}:undefined,objects:next.objects.map(o=>{
+      const prev=prior.get(o.id)
+      if(prev===o)return o
+      const origin=prev?prev.origin??'unknown':actor
+      const strokeBatch=prev?prev.strokeBatch:source==='pen'?batch:undefined
+      return {...o,origin,strokeBatch,editedBy:actor,order:prev?prev.order:s.revision+1}
+    })}
     validateDocument(next)
     history=history.slice(0,cursor+1)
     history.push(next)
@@ -157,8 +170,10 @@ export function createDrawingModel(sid){
     return true
   }
   function serial(work){const next=io.then(work,work);io=next.catch(()=>{});return next}
-  async function save(path,manual=true,expectedRevision,active=()=>true){
-    path=path?.trim()||s.path||s.displayName
+  async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false){
+    path=path?.trim()||s.path||'drawings/'+s.displayName
+    if(!keepDirectory&&path!==s.path&&!path.includes('/')&&!path.includes(String.fromCharCode(92)))path='drawings/'+path
+    if(!path.toLowerCase().endsWith('.svg'))path+='.svg'
     clearTimeout(timer)
     const requestGeneration=generation, requestPath=s.path
     return serial(async()=>{
@@ -186,7 +201,7 @@ export function createDrawingModel(sid){
       const path=s.path.slice(0,s.path.length-filename(s.path).length)+stem+'.svg'
       if(path===s.path)return false
       const old=s.path
-      const out=await save(path)
+      const out=await save(path,true,undefined,()=>true,!!s.path)
       if(old&&!s.dirty)set({status:'已另存为 '+s.displayName+'，原文件已保留'})
       return out
     }catch(e){set({status:'改名失败：'+e.message});throw e}
@@ -234,10 +249,15 @@ export function createDrawingModel(sid){
   function visibility(visible){
     if(s.visible!==visible){generation=token();set({visible});stash();void view().catch(()=>{})}
   }
-  function snapshot(){return {generation,revision:s.revision,visible:s.visible,target:s.path||s.displayName}}
+  function snapshot(){return {generation,revision:s.revision,visible:s.visible,target:s.path||'drawings/'+s.displayName}}
   async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot()})}
   function edit(a){
-    const objects=[...doc.objects], index=objects.findIndex(o=>o.id===a.id), old=objects[index]
+    const targets=a.action==='replace'?(a.ids??[a.id]):[a.id]
+    const ids=new Set(targets)
+    let objects=[...doc.objects]
+    const index=objects.findIndex(o=>ids.has(o.id)),old=objects[index]
+    if(a.action==='replace'&&(!ids.size||ids.size!==targets.length||objects.filter(o=>ids.has(o.id)).length!==ids.size))
+      throw Object.assign(Error('替换目标缺失或重复'),{code:'INVALID_TARGET_ID'})
     if(a.action!=='draw'&&!old)throw Object.assign(Error('找不到目标图形'),{code:'TARGET_NOT_FOUND'})
     let changedIds=[a.id], object
     switch(a.action){
@@ -249,7 +269,7 @@ export function createDrawingModel(sid){
       case 'draw':
       case 'replace':{
         if(!Array.isArray(a.objects)||!a.objects.length)throw Error('缺少图形')
-        const group=old?(a.objects.length>1?compactId():old.groupId):undefined
+        const group=old?(a.objects.length>1?compactId():ids.size===1?old.groupId:undefined):undefined
         const parts=a.objects.map((o,i)=>{
           try{
             checkFields(o,o?.type,true)
@@ -258,7 +278,11 @@ export function createDrawingModel(sid){
             return part
           }catch(e){throw Object.assign(Error('第 '+(i+1)+' 个图形：'+e.message),{code:'INVALID_OBJECT'})}
         })
-        if(old)objects.splice(index,1,...parts)
+        if(old){
+          // Insert at the lowest targeted layer, preserving every other layer in order.
+          objects=objects.filter(o=>!ids.has(o.id))
+          objects.splice(index,0,...parts)
+        }
         else objects.push(...parts)
         changedIds=parts.map(o=>o.id)
         break
@@ -272,11 +296,11 @@ export function createDrawingModel(sid){
         break
       default:throw Error('未知绘画操作')
     }
-    commit({...doc,objects})
+    commit({...doc,objects},[],'ai')
     return {changedIds}
   }
   async function execute(a,ctx,active){
-    if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||(ctx.visible!==undefined&&ctx.visible!==s.visible)||
+    if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||(ctx.visible!==undefined&&ctx.visible!==s.visible)||
        (ctx.generation!==undefined&&ctx.generation!==generation)||(ctx.revision!==undefined&&ctx.revision!==s.revision))
       throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
     if(a.action==='open'){
@@ -286,7 +310,11 @@ export function createDrawingModel(sid){
     }
     if(a.action==='state'||a.action==='read'){
       if(a.action==='state')visibility(true)
-      return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,selected:s.selected,document:doc}
+      const before=doc,viewId=generation,selected=s.selected
+      const observation=await observeDrawing(before,a)
+      if(!active()||doc!==before||viewId!==generation||selected!==s.selected)
+        throw Object.assign(Error('观察期间画布或选区发生变化'),{code:'CANVAS_CHANGED'})
+      return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,selected,...observation}
     }
     if(a.action==='save'||a.action==='close'){
       const before=generation,revision=s.revision
