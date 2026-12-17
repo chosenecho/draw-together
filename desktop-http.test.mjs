@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import {deliverDrawingJob} from './state.mjs'
 let source=await readFile(new URL('./index.mjs',import.meta.url),'utf8')
 source=source.replace("import {defineTool} from '@deepseek-ai/dsh-tools'",'const defineTool=x=>x')
 source=source.replace(/from '([.][/][^']+)'/g,(_,path)=>'from '+JSON.stringify(new URL(path,import.meta.url).href))
@@ -28,10 +29,9 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
  response=await post({},'GET');assert.equal(response.status,403)
 })
 
-import {deliverDrawingJob} from './state.mjs'
-test('lost poll, claim and ack do not replay a canvas action',async t=>{
- let tool,route
- apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
+test('claim once, hide internal snapshot and stop on invalid target',async t=>{
+ let tool,route,start
+ apply({on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
  const server=createServer((req,res)=>route.handler(req,res))
  const controller=new AbortController()
  t.after(()=>{controller.abort();server.closeAllConnections();server.close()})
@@ -40,12 +40,18 @@ test('lost poll, claim and ack do not replay a canvas action',async t=>{
  const send=async(action,data={})=>(await fetch('http://127.0.0.1:'+server.address().port+'/dsh-drawing',{
   method:'POST',headers:{'Content-Type':'application/json','x-dsh-drawing':'1'},body:JSON.stringify({sessionId,action,...data})
  })).json()
- const pending=tool.execute({action:'undo',version:2},{agent:{session:{id:sessionId}},signal:controller.signal})
+ const agent={session:{id:sessionId}},ctx={agent,signal:controller.signal}
+ const snapshot={generation:'a',revision:2,visible:true}
+ await send('view',snapshot)
+ start({agent,message:{source:{kind:'user'}}})
+ const pending=tool.execute({action:'undo'},ctx)
  const first=await send('poll'),{id}=first
  assert.ok(id);assert.deepEqual(await send('poll'),first)
+ assert.equal((await send('claim',{id})).claimed,false)
  assert.ok((await send('ack',{id})).error)
  let claims=0,acks=0,runs=0
- const result={success:true}
+ assert.deepEqual(first.turn,snapshot)
+ const result={success:true,snapshot:{...snapshot,revision:3}}
  await deliverDrawingJob(async(action,data)=>{
   if(action==='ack'&&++acks===1)throw Error('offline')
   const response=await send(action,data)
@@ -59,8 +65,12 @@ test('lost poll, claim and ack do not replay a canvas action',async t=>{
   return result
  })
  assert.deepEqual([claims,runs,acks],[2,1,2])
- assert.deepEqual(await pending,result)
+ assert.deepEqual(await pending,{success:true})
+ assert.equal((await tool.execute({action:'replace',id:'',objects:[{}]},ctx)).error.code,'INVALID_TARGET_ID')
+ assert.equal((await tool.execute({action:'undo'},ctx)).error.code,'TURN_STOPPED')
+ assert.deepEqual(await send('poll'),{})
 })
+
 test('ack failure stops after three attempts without replaying the edit',async()=>{
  let runs=0,acks=0
  await assert.rejects(deliverDrawingJob(async action=>{

@@ -62,3 +62,7 @@ Fix Desktop HTTP requests after the Host validates the application origin and st
 ## 0.1.3
 
 领取请求和回传结果时支持有限重试，避免重复执行操作。升级后请完整重启 Harness，以便前后端同时生效。持续断线仍可能超时。
+
+## 0.2.0
+
+支持一次提交多项绘图操作。画布已变化或操作失败时停止本轮。仅在通信中断时有限重发领取请求和回执，不重复绘制。升级后请完整重启 Harness。
