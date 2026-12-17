@@ -1,27 +1,60 @@
-# 一起画画 · dsh-drawing
+<p align="center"><img src="https://chosenecho.github.io/dsh-plugin-index/icons/dsh-drawing.svg" width="112" height="112" alt="一起画画 图标"></p>
 
-dsh-drawing 是 DeepSeek Harness 的独立绘画工作区插件。
+<h1 align="center">一起画画 · dsh-drawing</h1>
+
+<p align="center"><strong>用一句话开画，也可以直接接手修改。</strong><br>Together Drawing</p>
+
+<p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Together With Me</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
+
+---
+
+## 插件简介
+
+独立绘画工作区。描述想画的内容，或要求打开画布，再由 AI 或你自己继续修改。
 
 ## 安装
 
-dsh plugin --profile web add github:ChosenEcho/dsh-drawing
+在 DeepSeek Harness Web profile 中运行：
 
-也可以把仓库地址交给有本机 profile 访问权限的 AI 助手，要求它检查 Harness 版本和 profile，再按官方插件流程安装并重启验证。卸载使用 dsh plugin --profile web remove dsh-drawing。
+```sh
+    dsh plugin --profile web add github:ChosenEcho/dsh-drawing
+```
 
-## 开始使用
+也可把仓库地址交给有本机 profile 访问权限的 AI 助手，要求先检查 Harness 与 Node.js 版本、确认 profile 路径、备份配置，再按官方流程安装，并在重启后确认插件加载。执行前查看计划修改的文件。升级前备份 profile。卸载运行 dsh plugin --profile web remove dsh-drawing，不会删除工作区作品。
 
-安装后描述想画的内容，或要求打开绘画工作区。用户可以直接修改画布、保存作品，再让 AI 根据当前作品继续调整。
+## 对话示例
+
+- “打开画布，画一棵树和一间小屋。”
+- “把这棵树放大，位置保持不变。”
+- “把圆改成西瓜，然后让我接着调整。”
+
+## 主要能力
+
+- 从 Harness 侧栏或对话打开绘画工作区。
+- 在画布上创建和编辑图形。
+- AI 修改后可直接接手继续编辑。
 
 ## 兼容性与限制
 
-目标是 DeepSeek Harness Web profile。离线测试与构建结果不代表真实模型审美质量、桌面端支持或所有 Harness 版本兼容。
+面向 Harness Web profile，Node.js 24+。离线测试和构建不代表真实模型审美质量或所有宿主交互均已验证。详见 acceptance.md。
 
-## 开发
+所有插件包声明 DeepSeek Harness >=0.3.0-rc.3 和 Node.js >=24。桌面端与所有 Harness 版本的兼容性不由此声明保证。
 
-npm install
-npm test
-npm run build
+## 构建与测试
 
-## 许可证
+```sh
+    npm test
+```sh
+    npm run build
 
-MIT License。
+验收记录说明了覆盖范围和模型验证边界。
+
+离线测试和构建用于检查工程行为，不能单独证明所有模型、宿主版本或设备上的表现。
+
+## 一起试试插件矩阵
+
+[查看系列索引与其他独立插件](https://github.com/ChosenEcho/dsh-plugin-index)。反馈问题时请附 Harness 与 Node.js 版本、复现步骤和脱敏日志。请勿上传私人文档、凭据或完整会话记录。
+
+---
+
+MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见仓库中的对应文件。
