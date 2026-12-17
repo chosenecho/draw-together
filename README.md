@@ -16,9 +16,7 @@
 
 在 DeepSeek Harness Web profile 中运行：
 
-```sh
     dsh plugin --profile web add github:ChosenEcho/dsh-drawing
-```
 
 也可把仓库地址交给有本机 profile 访问权限的 AI 助手，要求先检查 Harness 与 Node.js 版本、确认 profile 路径、备份配置，再按官方流程安装，并在重启后确认插件加载。执行前查看计划修改的文件。升级前备份 profile。卸载运行 dsh plugin --profile web remove dsh-drawing，不会删除工作区作品。
 
@@ -42,9 +40,7 @@
 
 ## 构建与测试
 
-```sh
     npm test
-```sh
     npm run build
 
 验收记录说明了覆盖范围和模型验证边界。
