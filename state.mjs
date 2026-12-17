@@ -1,6 +1,22 @@
 import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
 
 const token=()=>crypto.randomUUID()
+// Retry delivery only. The operation must run at most once.
+export async function deliverDrawingJob(call,id,execute){
+  const owner={id,token:token()}
+  async function send(action,data){
+    for(let attempt=1;;attempt++){
+      try{return await call(action,data)}catch(error){
+        if(attempt>=3)throw error
+        await new Promise(resolve=>setTimeout(resolve,150*attempt))
+      }
+    }
+  }
+  if(!(await send('claim',owner)).claimed)return
+  let result
+  try{result=await execute()}catch(e){result={error:e.message}}
+  await send('ack',{...owner,result})
+}
 const filename=path=>path.split(/[\\/]/).pop()
 const maxRecent=12, maxThumbnail=24*1024
 function defaultName(){

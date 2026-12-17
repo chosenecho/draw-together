@@ -58,3 +58,7 @@ MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见�
 ## 0.1.2
 
 Fix Desktop HTTP requests after the Host validates the application origin and strips Origin and Sec-Fetch-Site. Preserve Host authentication, custom request headers, POST-only access and explicit origin checks. Added HTTP regression coverage. Offline tests passed. Full Desktop UI workflow remains unverified.
+
+## 0.1.3
+
+领取请求和回传结果时支持有限重试，避免重复执行操作。升级后请完整重启 Harness，以便前后端同时生效。持续断线仍可能超时。

@@ -27,3 +27,45 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
  response=await post(headers);assert.equal(response.status,403)}
  response=await post({},'GET');assert.equal(response.status,403)
 })
+
+import {deliverDrawingJob} from './state.mjs'
+test('lost poll, claim and ack do not replay a canvas action',async t=>{
+ let tool,route
+ apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
+ const server=createServer((req,res)=>route.handler(req,res))
+ const controller=new AbortController()
+ t.after(()=>{controller.abort();server.closeAllConnections();server.close()})
+ server.listen(0,'127.0.0.1');await once(server,'listening')
+ const sessionId='synthetic'
+ const send=async(action,data={})=>(await fetch('http://127.0.0.1:'+server.address().port+'/dsh-drawing',{
+  method:'POST',headers:{'Content-Type':'application/json','x-dsh-drawing':'1'},body:JSON.stringify({sessionId,action,...data})
+ })).json()
+ const pending=tool.execute({action:'undo',version:2},{agent:{session:{id:sessionId}},signal:controller.signal})
+ const first=await send('poll'),{id}=first
+ assert.ok(id);assert.deepEqual(await send('poll'),first)
+ assert.ok((await send('ack',{id})).error)
+ let claims=0,acks=0,runs=0
+ const result={success:true}
+ await deliverDrawingJob(async(action,data)=>{
+  if(action==='ack'&&++acks===1)throw Error('offline')
+  const response=await send(action,data)
+  if(action==='claim'&&++claims===1)throw Error('response lost')
+  return response
+ },id,async()=>{
+  runs++
+  assert.deepEqual(await send('poll'),{})
+  assert.equal((await send('claim',{id,token:'other'})).claimed,false)
+  assert.ok((await send('ack',{id,token:'other',result})).error)
+  return result
+ })
+ assert.deepEqual([claims,runs,acks],[2,1,2])
+ assert.deepEqual(await pending,result)
+})
+test('ack failure stops after three attempts without replaying the edit',async()=>{
+ let runs=0,acks=0
+ await assert.rejects(deliverDrawingJob(async action=>{
+  if(action==='claim')return {claimed:true}
+  acks++;throw Error('offline')
+ },'id',()=>{runs++;return {success:true}}),/offline/)
+ assert.deepEqual([runs,acks],[1,3])
+})

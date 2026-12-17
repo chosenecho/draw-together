@@ -115,6 +115,27 @@
 
   // state.mjs
   var token = () => crypto.randomUUID();
+  async function deliverDrawingJob(call, id, execute) {
+    const owner = { id, token: token() };
+    async function send(action, data) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await call(action, data);
+        } catch (error) {
+          if (attempt >= 3) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+        }
+      }
+    }
+    if (!(await send("claim", owner)).claimed) return;
+    let result;
+    try {
+      result = await execute();
+    } catch (e) {
+      result = { error: e.message };
+    }
+    await send("ack", { ...owner, result });
+  }
   var filename = (path) => path.split(/[\\/]/).pop();
   var maxRecent = 12;
   var maxThumbnail = 24 * 1024;
@@ -1036,7 +1057,7 @@
           async function poll() {
             try {
               const j = await m.call("poll");
-              if (j.id) {
+              if (j.id && !stop) await deliverDrawingJob(m.call, j.id, async () => {
                 let result = stop ? { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" } : await m.run(j, () => !stop);
                 if (stop) result = { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" };
                 if (result.success && ["state", "open"].includes(j.args.action)) {
@@ -1051,8 +1072,8 @@
                   }
                 }
                 if (result.success && ["state", "open", "close"].includes(j.args.action)) await m.view();
-                await m.call("ack", { id: j.id, result });
-              }
+                return result;
+              });
             } catch {
             } finally {
               if (!stop) timer = setTimeout(poll, 700);

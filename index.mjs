@@ -60,12 +60,16 @@ export function apply(ctx){
   }
   const job=pending.get(sid)
   if(data.action==='poll'){
-   if(!job||job.sent)return send({})
-   job.sent=true
+   if(!job||job.token)return send({})
    return send({id:job.id,args:job.args,turn:job.turn})
   }
+  if(data.action==='claim'){
+   if(!job||job.id!==data.id||typeof data.token!=='string'||!data.token.trim()||data.token.length>128)return send({claimed:false})
+   job.token??=data.token
+   return send({claimed:job.token===data.token})
+  }
   if(data.action==='ack'){
-   if(!job?.sent||job.id!==data.id)return send({error:'操作已结束或已过期'})
+   if(!job?.token||job.id!==data.id||job.token!==data.token)return send({error:'操作已结束或已过期'})
    job.finish(data.result??{error:'缺少操作结果'})
    return send({ok:true})
   }
