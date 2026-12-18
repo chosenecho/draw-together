@@ -253,3 +253,193 @@ test('任务过期后停止追加并允许撤销已完成的部分',async()=>{
  assert.match(result.error,/过期/);assert.equal(m.doc.objects.length,1);assert.equal(m.s.aiWriteLock,false)
  assert.ok(m.s.dirty);m.undo();assert.equal(m.doc.objects.length,0)
 })
+
+test('AI 完成后用户立即拖动与手绘落在同一文档，双方修改各自成步',async()=>{
+  const {m}=setup()
+  const moon={type:'circle',x:300,y:220,r:72,stroke:'none',fill:'#fbbf24',strokeWidth:0}
+  const cat={type:'circle',x:780,y:440,r:70,stroke:'#111827',fill:'#f59e0b'}
+  assert.equal(m.s.visible,false)
+  const drawn=await m.run({turn:m.snapshot(),args:{action:'draw',objects:[moon,cat]}})
+  assert.equal(drawn.success,true);assert.equal(m.s.visible,true) // AI 落笔就在当前作品上展示
+  const [moonId,catId]=drawn.changedIds
+  assert.equal(drawn.changedIds.length,2)
+  const updated=await m.run({turn:m.snapshot(),args:{action:'update',id:moonId,changes:{fill:'#dc2626',r:104}}})
+  assert.equal(updated.success,true);assert.equal(m.s.aiWriteLock,false);assert.equal(m.s.aiStatus,'done')
+  // 不经过任何视图刷新，用户直接选中 AI 刚画完的猫拖动，再亲手补两笔。
+  m.select(m.selectionIds(catId))
+  assert.deepEqual(m.s.selected,[catId])
+  assert.equal(m.transformSelection({dx:96,dy:-24}),true)
+  const starA={id:'user-star-1',type:'path',stroke:'#16a34a',fill:'none',strokeWidth:6,d:'M600 400L606 412'}
+  const starB={id:'user-star-2',type:'path',stroke:'#ef4444',fill:'none',strokeWidth:6,d:'M620 400L626 412'}
+  m.commit({...m.doc,objects:[...m.doc.objects,starA]},[],'pen')
+  m.commit({...m.doc,objects:[...m.doc.objects,starB]},[],'pen')
+  const [moonObj,catObj,firstStar,secondStar]=m.doc.objects
+  // 同一组对象、同一顺序：AI 的修改仍在，用户的位移和笔迹直接叠在这份文档上。
+  assert.deepEqual(m.doc.objects.map(o=>o.id),[moonId,catId,'user-star-1','user-star-2'])
+  assert.equal(moonObj.fill,'#dc2626');assert.equal(moonObj.r,104);assert.equal('tx' in moonObj,false)
+  assert.equal(catObj.origin,'ai');assert.equal(catObj.editedBy,'user');assert.deepEqual([catObj.tx,catObj.ty],[96,-24])
+  assert.equal(catObj.fill,'#f59e0b');assert.equal(catObj.r,70);assert.equal(catObj.stroke,'#111827')
+  assert.deepEqual([firstStar.origin,firstStar.editedBy,secondStar.origin,secondStar.editedBy],['user','user','user','user'])
+  assert.equal(firstStar.order,4);assert.equal(secondStar.order,5)
+  // 每次 AI 调用、每次手动提交各占一个修订/历史步骤。
+  assert.equal(m.s.revision,5)
+  await m.save('drawings/loop.svg')
+  const svg=toSVG(m.doc)
+  assert.ok(svg.includes('id="'+moonId+'"'))
+  assert.ok(svg.includes('r="104"'))
+  assert.ok(svg.includes('fill="#dc2626"'))
+  assert.ok(svg.includes('id="'+catId+'"'))
+  assert.ok(svg.includes('transform="translate(96 -24)"'))
+  assert.match(svg,/stroke="#16a34a" stroke-width="6"/)
+  assert.match(svg,/stroke="#ef4444" stroke-width="6"/)
+  // 撤销逐笔退：先退用户第二笔、第一笔、拖动，再退 AI 的修改；AI 生成仍是一步。
+  m.undo();assert.deepEqual(m.doc.objects.map(o=>o.id),[moonId,catId,'user-star-1']);assert.equal(m.doc.objects[1].tx,96)
+  m.undo();assert.deepEqual(m.doc.objects.map(o=>o.id),[moonId,catId]);assert.equal(m.doc.objects[1].tx,96)
+  m.undo();assert.equal('tx' in m.doc.objects[1],false);assert.equal(m.doc.objects[1].editedBy,'ai')
+  assert.equal(m.doc.objects[0].fill,'#dc2626');assert.equal(m.doc.objects.length,2)
+  m.undo();assert.equal(m.doc.objects[0].fill,'#fbbf24');assert.equal(m.doc.objects[0].r,72)
+  assert.equal(m.s.canUndo,true);assert.equal(m.doc.objects.length,2)
+  m.undo();assert.equal(m.doc.objects.length,0);assert.equal(m.s.canUndo,false)
+})
+
+test('用户手改后 AI 下一轮基于最新画布，旧快照的写入全部被拒绝且无副作用',async()=>{
+  const {m}=setup()
+  const {changedIds:[id]}=await add(m)
+  const staleTurn=m.snapshot()
+  m.select([id]);assert.equal(m.transformSelection({dx:40,dy:10}),true)
+  const star={id:'user-star',type:'path',stroke:'#16a34a',fill:'none',strokeWidth:6,d:'M600 400L606 412'}
+  m.commit({...m.doc,objects:[...m.doc.objects,star]},[],'pen')
+  const fresh=m.snapshot()
+  assert.equal(fresh.generation,staleTurn.generation)
+  assert.equal(fresh.revision,staleTurn.revision+2)
+  const before=m.doc,revision=m.s.revision,canUndo=m.s.canUndo
+  // 用户手改之前捕获的回合快照已过期：新增、修改、删除、撤销、程序绘画都不能落盘。
+  for(const args of [
+    {action:'draw',objects:[{...circle,x:500}]},
+    {action:'update',id,changes:{r:99}},
+    {action:'remove',id},
+    {action:'undo'},
+    {action:'script',program:{ops:[circle]}},
+  ]){
+    const result=await m.run({turn:staleTurn,args})
+    assert.equal(result.code,'CANVAS_CHANGED',args.action+' 应被拒绝')
+    assert.equal(m.doc,before,args.action+' 不得改变当前文档')
+    assert.equal(m.s.revision,revision,args.action+' 不得推进修订号')
+    assert.equal(m.s.canUndo,canUndo)
+    assert.equal(m.s.aiStatus,'error');assert.equal(m.s.aiWriteLock,false)
+  }
+  // 新一轮以手改后的快照开始：AI 只改委托的属性，用户位移与手绘对象原样保留。
+  const result=await m.run({turn:fresh,args:{action:'update',id,changes:{fill:'#dc2626'}}})
+  assert.equal(result.success,true)
+  assert.equal(result.snapshot.revision,fresh.revision+1)
+  const [moon,manualStar]=m.doc.objects
+  assert.equal(moon.fill,'#dc2626')
+  assert.deepEqual([moon.tx,moon.ty],[40,10])
+  assert.equal(moon.r,8);assert.equal(moon.origin,'ai');assert.equal(moon.order,1)
+  assert.equal(manualStar.id,'user-star');assert.equal(manualStar.d,star.d)
+  assert.equal(manualStar.origin,'user');assert.equal(manualStar.editedBy,'user')
+  assert.equal(m.doc.objects.length,2)
+  // 成功的这一轮结束后，更早的过期快照依然写不进来。
+  assert.equal((await m.run({turn:staleTurn,args:{action:'remove',id:manualStar.id}})).code,'CANVAS_CHANGED')
+  assert.equal((await m.run({turn:staleTurn,args:{action:'draw',objects:[circle]}})).code,'CANVAS_CHANGED')
+  assert.equal(m.doc.objects.length,2)
+  // 一次撤销只回退 AI 这一轮，回到用户手改后的画布；再撤销才轮到用户的那一笔。
+  assert.equal(m.undo(),true)
+  assert.equal(m.doc.objects.length,2)
+  assert.equal(m.doc.objects[0].fill,'none');assert.equal(m.doc.objects[0].stroke,'#222222')
+  assert.deepEqual([m.doc.objects[0].tx,m.doc.objects[0].ty],[40,10])
+  assert.equal(m.doc.objects[1].id,'user-star')
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o=>o.id),[id])
+  assert.deepEqual([m.doc.objects[0].tx,m.doc.objects[0].ty],[40,10])
+  assert.equal(m.doc.objects[0].fill,'none');assert.equal(m.doc.objects[0].editedBy,'user')
+})
+
+test('停止程序绘画后用户立即接手，撤销先退手动编辑再一步回到任务前',async()=>{
+  const {m}=setup()
+  const {changedIds:[baseId]}=await add(m)
+  m.select([baseId]);assert.equal(m.transformSelection({dx:12,dy:-8}),true)
+  const before=m.doc
+  const program={ops:[{repeat:{count:30,step:{x:8,y:0},ops:[{type:'circle',x:10,y:10,r:2,stroke:'none',fill:'#2463eb'}]}}]}
+  const task=m.run({turn:m.snapshot(),args:{action:'script',program}})
+  assert.equal(m.s.aiWriteLock,true)
+  m.control('stop')
+  const result=await task
+  assert.equal(result.stopped,true);assert.equal(m.s.aiWriteLock,false);assert.notEqual(m.s.aiStatus,'busy')
+  const partial=m.doc
+  assert.ok(partial.objects.length>before.objects.length&&partial.objects.length<before.objects.length+30)
+  // 停止保留已完成部分，原有对象及其手动位移不变。
+  assert.equal(partial.objects[0].id,baseId);assert.deepEqual([partial.objects[0].tx,partial.objects[0].ty],[12,-8])
+  // 任务前画布非空时，停止后的已完成部分与任务前内容同属一步撤销：一次撤销直接回到任务前。
+  assert.equal(m.undo(),true);assert.deepEqual(m.doc.objects,before.objects)
+  // 重做回到停止时的状态后，用户不等待即可拖动已有对象并手绘新笔迹。
+  assert.equal(m.redo(),true);assert.deepEqual(m.doc.objects,partial.objects)
+  m.select([baseId]);assert.equal(m.transformSelection({dx:30,dy:20}),true)
+  const extra={id:'after-stop-star',type:'path',stroke:'#16a34a',fill:'none',strokeWidth:6,d:'M600 400L606 412'}
+  m.commit({...m.doc,objects:[...m.doc.objects,extra]},[],'pen')
+  assert.equal(m.doc.objects.at(-1).id,'after-stop-star')
+  assert.equal(m.doc.objects[0].tx,42);assert.equal(m.doc.objects[0].ty,12)
+  assert.equal(m.doc.objects.at(-1).origin,'user');assert.equal(m.s.aiWriteLock,false)
+  // 用户接手后的每一步先于被停止的任务回退：先退手绘笔迹，再退拖动，最后才一次退掉整次任务。
+  m.undo();assert.equal(m.doc.objects.length,partial.objects.length);assert.equal(m.doc.objects[0].tx,42)
+  m.undo();assert.equal(m.doc.objects[0].tx,12);assert.equal(m.doc.objects.length,partial.objects.length)
+  m.undo();assert.deepEqual(m.doc.objects,before.objects)
+  assert.equal(m.redo(),true);assert.equal(m.redo(),true);assert.equal(m.redo(),true)
+  assert.equal(m.doc.objects.at(-1).id,'after-stop-star');assert.equal(m.doc.objects[0].tx,42)
+})
+
+test('保存关闭重开后作品与手改保留，可继续手动与 AI 编辑，旧快照无法写入',async()=>{
+  const {m}=setup()
+  const moon={type:'circle',x:300,y:220,r:72,stroke:'none',fill:'#fbbf24',strokeWidth:0}
+  const cat={type:'circle',x:780,y:440,r:70,stroke:'#111827',fill:'#f59e0b'}
+  const drawn=await m.run({turn:m.snapshot(),args:{action:'draw',objects:[moon,cat]}})
+  const [moonId,catId]=drawn.changedIds
+  const beforeManual=m.snapshot()
+  m.select([catId]);assert.equal(m.transformSelection({dx:96,dy:-24}),true)
+  const star={id:'user-star-1',type:'path',stroke:'#16a34a',fill:'none',strokeWidth:6,d:'M600.00 400.00 L600.00 400.00'}
+  m.commit({...m.doc,objects:[...m.doc.objects,star]},[],'pen')
+  const saved=await m.save('drawings/loop.svg')
+  assert.ok(saved.version);assert.equal(m.s.path,'drawings/loop.svg');assert.equal(m.s.dirty,false)
+  // 只看/收起/再打开画布不改内容；手改之前捕获的快照在同会话内也不能写入。
+  m.visibility(false);assert.equal(m.s.visible,false);assert.equal(m.doc.objects.length,3)
+  m.visibility(true);assert.equal(m.s.visible,true);assert.equal(m.doc.objects.length,3)
+  const stale=await m.run({turn:beforeManual,args:{action:'draw',objects:[circle]}})
+  assert.equal(stale.code,'CANVAS_CHANGED');assert.equal(m.doc.objects.length,3)
+  // 收起再打开后仍可继续手工编辑，并可以撤销这一步。
+  m.select([catId]);assert.equal(m.transformSelection({dx:4,dy:2}),true)
+  assert.deepEqual([m.doc.objects[1].tx,m.doc.objects[1].ty],[100,-22])
+  m.undo();assert.deepEqual([m.doc.objects[1].tx,m.doc.objects[1].ty],[96,-24])
+  await m.save()
+  // 新会话重新打开工作区里的已保存文件（不是复用内存里的草稿）。
+  const n=createDrawingModel('b')
+  await n.open('drawings/loop.svg')
+  assert.equal(n.s.path,'drawings/loop.svg');assert.equal(n.s.dirty,false);assert.equal(n.s.canUndo,false)
+  const [moonBack,catBack,starBack]=n.doc.objects
+  assert.deepEqual([moonBack.id,catBack.id,starBack.id],[moonId,catId,'user-star-1'])
+  assert.equal(moonBack.fill,'#fbbf24');assert.equal(catBack.fill,'#f59e0b')
+  assert.deepEqual([catBack.tx,catBack.ty],[96,-24])
+  assert.equal(starBack.d,star.d);assert.equal(starBack.stroke,'#16a34a');assert.equal(starBack.strokeWidth,6)
+  assert.equal(n.s.aiWriteLock,false)
+  // 上一会话和手改前的过期快照都不能写进重开后的作品。
+  assert.equal((await n.run({turn:m.snapshot(),args:{action:'remove',id:catId}})).code,'CANVAS_CHANGED')
+  assert.equal((await n.run({turn:beforeManual,args:{action:'draw',objects:[circle]}})).code,'CANVAS_CHANGED')
+  assert.equal(n.doc.objects.length,3)
+  // 重开后用户先亲手移动猫，再让 AI 在新的快照上追加草地：两者互不覆盖。
+  n.select(n.selectionIds(catId));assert.equal(n.transformSelection({dx:-30,dy:15}),true)
+  assert.deepEqual([n.doc.objects[1].tx,n.doc.objects[1].ty],[66,-9])
+  const grass={type:'rect',x:0,y:704,width:1200,height:96,stroke:'none',fill:'#22c55e'}
+  const appended=await n.run({turn:n.snapshot(),args:{action:'draw',objects:[grass]}})
+  assert.equal(appended.success,true);assert.equal(n.doc.objects.length,4)
+  assert.equal(n.doc.objects[3].id,appended.changedIds[0]);assert.equal(n.s.aiWriteLock,false)
+  // 撤销先只退 AI 追加的草地，再退用户重开后的拖动。
+  n.undo();assert.deepEqual(n.doc.objects.map(o=>o.id),[moonId,catId,'user-star-1'])
+  assert.deepEqual([n.doc.objects[1].tx,n.doc.objects[1].ty],[66,-9]);assert.equal(n.doc.objects[1].fill,'#f59e0b')
+  n.undo();assert.deepEqual([n.doc.objects[1].tx,n.doc.objects[1].ty],[96,-24]);assert.equal(n.doc.objects.length,3)
+  // 手动保存重开后仍能持久化，再次打开内容一致。
+  await n.save()
+  const r=createDrawingModel('c')
+  await r.open('drawings/loop.svg')
+  assert.equal(r.doc.objects.length,3)
+  assert.deepEqual([r.doc.objects[1].tx,r.doc.objects[1].ty],[96,-24])
+  assert.equal(r.doc.objects[2].d,star.d)
+})
