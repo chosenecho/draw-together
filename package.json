@@ -33,6 +33,6 @@
     "node": ">=24",
     "dsh": ">=0.3.0-rc.3"
   },
-  "repository": "github:ChosenEcho/dsh-drawing",
-  "homepage": "https://github.com/ChosenEcho/dsh-drawing"
+  "repository": "github:ChosenEcho/draw-together",
+  "homepage": "https://github.com/ChosenEcho/draw-together"
 }
