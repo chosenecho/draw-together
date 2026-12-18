@@ -11,12 +11,14 @@ const circle={type:'circle',x:10,y:11,r:8}
 const add=m=>m.run({turn:m.snapshot(),args:{action:'draw',objects:[circle]}})
 function setup(){
   const files=new Map()
+  const calls=[]
   let version=0
   for(const key of ['sessionStorage','localStorage'])Object.defineProperty(globalThis,key,{value:storage(),configurable:true})
   globalThis.location={pathname:'/test'}
   globalThis.confirm=()=>true
   globalThis.fetch=async(_,options)=>{
     const req=JSON.parse(options.body),file=files.get(req.path)
+    calls.push(req)
     const reply=data=>({ok:true,json:async()=>data})
     if(req.action==='view')return reply({})
     if(req.action==='load')return reply({document:fromSVG(file.svg),version:file.version})
@@ -25,7 +27,7 @@ function setup(){
     files.set(req.path,{svg:toSVG(req.document),version:String(++version)})
     return reply({version:String(version)})
   }
-  return {m:createDrawingModel('a'),files}
+  return {m:createDrawingModel('a'),files,calls}
 }
 
 test('默认名稳定，改名在原目录新建，拒绝覆盖及越目录',async()=>{
@@ -187,6 +189,23 @@ test('视图关闭或文档修订改变后程序绘画停止追加对象',async(
  m.visibility(false)
  const result=await task
  assert.equal(result.success,true);assert.equal(result.stopped,true);assert.equal(m.doc.objects.length,count);assert.notEqual(m.s.aiStatus,'busy')
+})
+
+test('查看画布、收起再打开不会使本轮 AI 写入或程序绘画失效',async()=>{
+ const {m,calls}=setup(),turn=m.snapshot(),program={ops:[{repeat:{count:6,step:{x:8,y:0},ops:[{type:'circle',x:10,y:10,r:2,stroke:'none',fill:'#2463eb'}]}}]}
+ // A turn snapshot is captured while the panel is hidden, then the user opens it to watch.
+ m.visibility(true)
+ assert.deepEqual(m.snapshot(),turn)
+ await m.view()
+ assert.equal(calls.filter(c=>c.action==='view').at(-1).visible,true)
+ const drawn=await m.run({turn,args:{action:'draw',objects:[circle]}})
+ assert.equal(drawn.success,true);assert.equal(m.s.aiOperation,'');assert.equal(m.doc.objects.length,1)
+ // Closing and reopening while the model thinks must not reject the next read/write or a queued program.
+ const scriptTurn=m.snapshot()
+ m.visibility(false);m.visibility(true)
+ assert.deepEqual(m.snapshot(),scriptTurn)
+ const scripted=await m.run({turn:scriptTurn,args:{action:'script',program}})
+ assert.equal(scripted.success,true);assert.equal(scripted.stopped,false);assert.equal(m.doc.objects.length,7)
 })
 
 test('AI 打开作品持有写入锁但可完成内部切换',async()=>{

@@ -749,7 +749,6 @@
     }
     function visibility(visible) {
       if (s.visible !== visible) {
-        generation = token();
         set({ visible });
         stash();
         void view().catch(() => {
@@ -757,10 +756,10 @@
       }
     }
     function snapshot() {
-      return { generation, revision: s.revision, visible: s.visible, target: s.path || "drawings/" + s.displayName };
+      return { generation, revision: s.revision, target: s.path || "drawings/" + s.displayName };
     }
     async function view() {
-      await call("view", { path: s.path, version: s.fileVersion, ...snapshot() });
+      await call("view", { path: s.path, version: s.fileVersion, ...snapshot(), visible: s.visible });
     }
     function edit(a, mergeHistory = false) {
       const targets = a.action === "replace" ? a.ids ?? [a.id] : [a.id];
@@ -817,7 +816,7 @@
       return { changedIds };
     }
     async function execute(a, ctx, active, verify) {
-      if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.visible !== void 0 && ctx.visible !== s.visible || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
+      if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
         throw Object.assign(Error("\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u672C\u6B21\u64CD\u4F5C\u5DF2\u505C\u6B62"), { code: "CANVAS_CHANGED" });
       if (a.action === "open") {
         if (!await open(a.path, active, true)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
@@ -859,11 +858,11 @@
         } catch (e) {
           throw Error("\u7ED8\u753B\u672A\u5F00\u59CB\uFF0C\u5F53\u524D\u753B\u5E03\u65E0\u6CD5\u5BB9\u7EB3\u672C\u6B21\u7ED3\u679C\uFF1A" + e.message);
         }
-        let at = 0, started = false, stopped = false, expectedRevision = s.revision, expectedGeneration = generation, expectedPath = s.path;
+        let at = 0, started = false, stopped = false, expectedRevision = s.revision, expectedGeneration = generation, expectedPath = s.path, expectedVisible = s.visible;
         const size = objects.length > 1e3 ? 25 : objects.length > 300 ? 8 : 1;
         while (at < objects.length) {
           if (!active()) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u7ED8\u753B\u5DF2\u505C\u6B62");
-          if (generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision) {
+          if (generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision || s.visible !== expectedVisible) {
             stopped = true;
             break;
           }
@@ -872,7 +871,7 @@
             await new Promise((resolve) => setTimeout(resolve, 100));
             continue;
           }
-          if (!active() || s.aiControl === "stop" || generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision) {
+          if (!active() || s.aiControl === "stop" || generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision || s.visible !== expectedVisible) {
             stopped = true;
             break;
           }
