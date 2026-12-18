@@ -1092,6 +1092,13 @@
         return () => ro.disconnect();
       }, []);
       useEffect(() => {
+        const el = host.current;
+        if (!el) return;
+        const consume = (e) => e.preventDefault();
+        el.addEventListener("wheel", consume, { passive: false });
+        return () => el.removeEventListener("wheel", consume);
+      }, []);
+      useEffect(() => {
         drag.current = null;
         setView({ scale: null, x: 0, y: 0 });
         individual.current = null;
@@ -1467,10 +1474,8 @@
         ),
         h("div", { className: "dd-properties" }, h("input", { type: "color", value: s.color, "aria-label": "\u989C\u8272", disabled: s.aiWriteLock, onChange: (e) => color(e.target.value) }), h("div", { className: "dd-colors", "aria-label": "\u6700\u8FD1\u989C\u8272" }, ...colors.map((c) => h("button", { key: c, type: "button", title: c, "aria-label": "\u989C\u8272 " + c, "aria-pressed": s.color === c, className: "dd-swatch", style: { background: c }, onClick: () => color(c) }))), h("label", null, "\u7C97\u7EC6", h("input", { type: "range", min: 1, max: 40, value: s.size, "aria-label": "\u7B14\u753B\u7C97\u7EC6", disabled: s.aiWriteLock, onChange: (e) => m.set({ size: Number(e.target.value) }) })), h("svg", { width: 42, height: 28, "aria-label": s.size + " px \u7B14\u753B\u9884\u89C8" }, h("line", { x1: 8, x2: 34, y1: 14, y2: 14, stroke: s.color, strokeWidth: s.size, strokeLinecap: "round" }))),
         h("main", { ref: host, className: "dd-workspace", onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: cancel, onLostPointerCapture: cancel, onWheel: (e) => {
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-          } else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+          if (e.ctrlKey || e.metaKey) zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+          else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
         } }, h("svg", { "data-canvas": true, role: "img", "aria-label": "\u7ED8\u753B\u753B\u5E03", tabIndex: 0, xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + doc.width + " " + doc.height, width: doc.width * scale, height: doc.height * scale, style: { flexShrink: 0, background: "#fff", transform: "translate(" + view.x + "px," + view.y + "px)", touchAction: "none", cursor: s.tool === "pan" || s.spacePan ? "grab" : s.tool === "select" ? "default" : "crosshair" } }, ...doc.objects.some((o) => o.gradient) ? [h("defs", null, ...doc.objects.filter((o) => o.gradient).map((o) => {
           const g = o.gradient;
           return h(g.type === "linear" ? "linearGradient" : "radialGradient", { key: o.id, id: "dsh-gradient-" + o.id, gradientUnits: "objectBoundingBox", x1: g.x1 ?? 0, y1: g.y1 ?? 0, x2: g.x2 ?? 1, y2: g.y2 ?? 0, cx: g.cx ?? 0.5, cy: g.cy ?? 0.5, r: g.r ?? 0.5 }, ...g.stops.map((s2, i) => h("stop", { key: i, offset: s2.offset, stopColor: s2.color })));
