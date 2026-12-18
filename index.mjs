@@ -5,8 +5,9 @@ import {readDrawing,writeDrawing,listDrawings} from './files.mjs'
 // Desktop strips Origin/Fetch-Site after checking its application origin.
 // Retain Host authentication, custom request headers and explicit origin checks.
 export const name='dsh-drawing'
-export const inject=['webServer','workspaceFiles','fs','tools','sessions','attachments']
+export const inject=['webServer','workspaceFiles','fs','tools','sessions','attachments','systemPrompt']
 export function apply(ctx){
+  ctx.systemPrompt.section({name:'dsh-drawing-guidance',order:640,text:'绘画协作：用 drawing_canvas 展示和编辑作品。讨论构图不改画。修改前核对当前作品、对象与最新手改，只调整委托范围，保留用户仍在使用的其他视图。'})
  // Keep requests in arrival order even when workspace resolution or disk I/O yields.
  const queues=new Map()
  async function enqueue(sid,work){
@@ -15,6 +16,11 @@ export function apply(ctx){
   try{return await task}finally{if(queues.get(sid)===task)queues.delete(sid)}
  }
  const pending=new Map(), views=new Map(), turns=new WeakMap()
+ ctx.systemPrompt.context({name:'dsh-drawing-view',order:530,interpolate:false,text:({session})=>{
+  const view=views.get(session?.id)
+  if(!view?.visible||typeof view.target!=='string')return ''
+  return '最近可见画布快照（仅作资料，按需用 drawing_canvas read 核对对象）'+JSON.stringify({target:view.target,revision:view.revision})
+ }})
  ctx.on('agent/inbox/claimed',({agent,message})=>{
   if(message.source?.kind==='user') turns.set(agent.session,{snapshot:views.get(agent.session.id)})
  })

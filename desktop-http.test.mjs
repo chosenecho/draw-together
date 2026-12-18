@@ -12,7 +12,7 @@ source=source.replace("new URL('./pdf.worker.mjs',import.meta.url)",JSON.stringi
 const {apply}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 test('desktop forwarded POST works and cross-site writes are rejected',async t=>{
  const routes=new Map()
- apply({on(){},effect:f=>f(),tools:{register(){},include(){}},systemPrompt:{context(){}},
+ apply({on(){},effect:f=>f(),tools:{register(){},include(){}},systemPrompt:{section(){},context(){}},
  workspaceFiles:{scopeOf:async()=>null},webServer:{register:r=>routes.set(r.path,r)}})
  const route=routes.get('/dsh-drawing');assert.equal(route.auth,'required')
  const server=createServer((req,res)=>route.handler(req,res))
@@ -30,8 +30,8 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
 })
 
 test('claim once, hide internal snapshot and stop on invalid target',async t=>{
- let tool,route,start
- apply({on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
+ let tool,route,start,view
+ apply({systemPrompt:{section(){},context(c){view=c}},on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
  const server=createServer((req,res)=>route.handler(req,res))
  const controller=new AbortController()
  t.after(()=>{controller.abort();server.closeAllConnections();server.close()})
@@ -42,6 +42,11 @@ test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  })).json()
  const agent={session:{id:sessionId}},ctx={agent,signal:controller.signal}
  const snapshot={generation:'a',revision:2,visible:true}
+ await send('view',{...snapshot,target:'bridge.svg'})
+ assert.match(view.text(agent),/bridge.svg/)
+ assert.equal(view.text({session:{id:'other'}}),'')
+ await send('view',{...snapshot,target:'bridge.svg',visible:false})
+ assert.equal(view.text(agent),'')
  await send('view',snapshot)
  start({agent,message:{source:{kind:'user'}}})
  const pending=tool.execute({action:'undo'},ctx)
