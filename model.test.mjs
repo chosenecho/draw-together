@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDocument,fromSVG,toSVG,validateDocument} from './model.mjs'
-import {paginate} from './observe.mjs'
+import {paginate,OBSERVE_BUDGET} from './observe.mjs'
 import {expandProgram} from './program.mjs'
 test('SVG roundtrip preserves editable primitives and escapes text',()=>{const d=createDocument();d.objects.push({id:'circle-a',type:'circle',x:40,y:50,r:30,stroke:'#222',fill:'#f00',strokeWidth:3},{id:'label',type:'text',x:20,y:20,text:'<& melon',stroke:'none',fill:'#222',strokeWidth:0});const out=fromSVG(toSVG(d));assert.equal(out.objects[0].r,30);assert.equal(out.objects[1].text,'<& melon')})
 test('rejects duplicate IDs, unsafe SVG and invalid paths',()=>{const d=createDocument();d.objects.push({id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2},{id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2});assert.throws(()=>validateDocument(d));assert.throws(()=>fromSVG('<!DOCTYPE svg><svg/>'));assert.throws(()=>fromSVG('<svg><path d="M0 0;evil()"/></svg>'))})
@@ -21,13 +21,14 @@ test('safe linear and radial gradients roundtrip while external SVG references s
  assert.throws(()=>toSVG({...d,objects:[{...d.objects[0],gradient:{...d.objects[0].gradient,stops:[{offset:0,color:'url(#x)'},{offset:1,color:'#fff'}]}}]}))
 })
 
-test('large object summaries paginate with stable offsets and validate bounds',()=>{
+test('large object lists paginate by budget with stable offsets and validate bounds',()=>{
  const items=Array.from({length:1300},(_,id)=>({id}))
- const first=paginate(items),second=paginate(items,first.nextOffset,500),last=paginate(items,1200,500)
- assert.equal(first.objects.length,120);assert.equal(first.truncated,true);assert.equal(first.nextOffset,120)
- assert.equal(second.objects.length,500);assert.equal(second.objects[0].id,120)
+ const first=paginate(items),rest=paginate(items,first.nextOffset),limited=paginate(items,0,500),last=paginate(items,1200,500)
+ assert.equal(first.objects.length,OBSERVE_BUDGET.objects);assert.equal(first.truncated,true);assert.equal(first.nextOffset,OBSERVE_BUDGET.objects)
+ assert.equal(rest.objects.length,1300-OBSERVE_BUDGET.objects);assert.equal(rest.objects[0].id,OBSERVE_BUDGET.objects);assert.equal(rest.truncated,false);assert.equal(rest.nextOffset,1300)
+ assert.equal(limited.objects.length,500);assert.equal(limited.truncated,true);assert.equal(limited.nextOffset,500)
  assert.equal(last.objects.length,100);assert.equal(last.truncated,false);assert.equal(last.nextOffset,1300)
- assert.throws(()=>paginate(items,-1));assert.throws(()=>paginate(items,0,501))
+ assert.throws(()=>paginate(items,-1));assert.throws(()=>paginate(items,0,0));assert.throws(()=>paginate(items,0,501));assert.throws(()=>paginate(items,0,1.5))
 })
 
 test('bounded drawing programs repeat and generate deterministic seeded variation',()=>{

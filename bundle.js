@@ -243,9 +243,20 @@
       ctx.fillText(label, left + width / 2, top + 11);
     }
   }
-  function paginate(items, offset2 = 0, limit = 120) {
-    if (!Number.isInteger(offset2) || offset2 < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw Error("\u5206\u9875\u53C2\u6570\u65E0\u6548");
-    const objects = items.slice(offset2, offset2 + limit), nextOffset = offset2 + objects.length;
+  var OBSERVE_BUDGET = Object.freeze({ objects: 1e3, bytes: 128 * 1024 });
+  var utf8 = new TextEncoder();
+  function paginate(items, offset2 = 0, limit, budget = OBSERVE_BUDGET) {
+    if (!Number.isInteger(offset2) || offset2 < 0 || limit !== void 0 && (!Number.isInteger(limit) || limit < 1 || limit > 500)) throw Error("\u5206\u9875\u53C2\u6570\u65E0\u6548");
+    if (!Number.isInteger(budget.objects) || budget.objects < 1 || !Number.isInteger(budget.bytes) || budget.bytes < 1) throw Error("\u89C2\u5BDF\u9884\u7B97\u65E0\u6548");
+    const cap = Math.min(limit ?? budget.objects, budget.objects), objects = [];
+    let bytes = 2;
+    while (objects.length < cap && offset2 + objects.length < items.length) {
+      const item = items[offset2 + objects.length], size = utf8.encode(JSON.stringify(item)).length + (objects.length ? 1 : 0);
+      if (objects.length && bytes + size > budget.bytes) break;
+      objects.push(item);
+      bytes += size;
+    }
+    const nextOffset = offset2 + objects.length;
     return { objects, total: items.length, offset: offset2, truncated: nextOffset < items.length, nextOffset };
   }
   async function render(cache, region, labels, items) {
@@ -278,7 +289,7 @@
       URL.revokeObjectURL(url);
     }
   }
-  async function observeDrawing(doc, args) {
+  async function observeDrawing(doc, args, budget = OBSERVE_BUDGET) {
     const { width, height } = doc, region = args.region ?? [0, 0, width, height];
     if (!Array.isArray(region) || region.length !== 4 || !region.every(Number.isFinite) || region[0] < 0 || region[1] < 0 || region[2] < 1 || region[3] < 1 || region[0] + region[2] > width || region[1] + region[3] > height)
       throw Error("\u89C2\u5BDF\u533A\u57DF\u8D85\u51FA\u753B\u5E03\u6216\u5C3A\u5BF8\u65E0\u6548");
@@ -286,16 +297,16 @@
     if (ids && doc.objects.filter((o) => ids.has(o.id)).length !== ids.size) throw Error("\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u56FE\u5F62");
     if (cached?.doc !== doc) cached = measure(doc);
     const batch = doc.lastStroke?.batch;
-    const items = [];
+    const summary = args.full !== void 0 && !args.full && !ids, items = [];
     doc.objects.forEach((o, i) => {
       const bounds = cached.bounds[i];
       if (ids && !ids.has(o.id) || args.region && !near(bounds, region)) return;
       const { id, type, stroke, fill, origin = "unknown", editedBy, strokeBatch, groupId, order } = o;
-      const info = args.full || ids ? o : { id, type, stroke, fill, origin, editedBy, strokeBatch, groupId, order };
+      const info = summary ? { id, type, stroke, fill, origin, editedBy, strokeBatch, groupId, order } : o;
       items.push({ ...info, label: i + 1, bounds });
     });
     const recent = items.filter((o) => batch && o.strokeBatch === batch);
-    const page = paginate(items, args.offset ?? 0, args.limit ?? 120);
+    const page = paginate(items, args.offset ?? 0, args.limit ?? void 0, budget);
     const image = await render(cached, region, args.labels, items);
     return { ...image, region, ...page, document: { width, height, objects: page.objects }, recentPen: recent.map((o) => o.label), candidates: candidates(recent) };
   }
@@ -1487,7 +1498,7 @@
           if (m.s.revision === s.revision) m.undo();
           setFlash([]);
         }, { disabled: !s.canUndo })),
-        h("footer", null, s.aiOperation === "script" && h("div", { className: "dd-ai-controls", style: { display: "flex", gap: 4, alignItems: "center" } }, button(s.aiControl === "pause" ? "\u7EE7\u7EED" : "\u6682\u505C", () => m.control("pause"), { allowDuringAI: true }), button((s.aiSpeed || 1) + "\xD7", () => m.setSpeed((s.aiSpeed || 1) === 1 ? 2 : (s.aiSpeed || 1) === 2 ? 4 : 1), { allowDuringAI: true }), button("\u8DF3\u8FC7", () => m.control("skip"), { allowDuringAI: true }), button("\u505C\u6B62", () => m.control("stop"), { allowDuringAI: true })), h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, button("\u7F29\u5C0F", () => zoom(1 / 1.2), { allowDuringAI: true }), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), { allowDuringAI: true }), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2), { allowDuringAI: true }), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit", allowDuringAI: true }))),
+        h("footer", null, s.aiOperation === "script" && h("div", { className: "dd-ai-controls", role: "group", "aria-label": "AI \u7ED8\u753B\u63A7\u5236", style: { display: "flex", gap: 4, alignItems: "center" } }, button("\u505C\u6B62", () => m.control("stop"), { allowDuringAI: true })), h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, button("\u7F29\u5C0F", () => zoom(1 / 1.2), { allowDuringAI: true }), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), { allowDuringAI: true }), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2), { allowDuringAI: true }), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit", allowDuringAI: true }))),
         menu === "file" && fileMenu,
         menu === "shape" && shapeMenu,
         discard && h("div", { className: "dd-backdrop" }, h("div", { ref: popup, className: "dd-dialog", role: "alertdialog", "aria-modal": true, "aria-label": "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539" }, h("h2", null, "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1F"), h("p", null, "\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5C06\u4E22\u5931\u3002"), h("div", { className: "dd-dialog-actions" }, button("\u4FDD\u7559\u4FEE\u6539", () => resolveDiscard(false)), button("\u653E\u5F03\u4FEE\u6539", () => resolveDiscard(true))))),

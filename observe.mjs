@@ -73,10 +73,22 @@ function mark(ctx,items,[x,y,w,h]){
   }
 }
 
-export function paginate(items,offset=0,limit=120){
-  if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>500)throw Error('分页参数无效')
-  const objects=items.slice(offset,offset+limit),nextOffset=offset+objects.length
-  return {objects,total:items.length,offset,truncated:nextOffset<items.length,nextOffset}
+// W1 candidate budget, to be calibrated by real-model runs: a page must fit both limits.
+// Bytes are the UTF-8 size of the page's serialized objects once; explicit limit can only narrow a page.
+export const OBSERVE_BUDGET=Object.freeze({objects:1000,bytes:128*1024})
+const utf8=new TextEncoder()
+export function paginate(items,offset=0,limit,budget=OBSERVE_BUDGET){
+ if(!Number.isInteger(offset)||offset<0||(limit!==undefined&&(!Number.isInteger(limit)||limit<1||limit>500)))throw Error('分页参数无效')
+ if(!Number.isInteger(budget.objects)||budget.objects<1||!Number.isInteger(budget.bytes)||budget.bytes<1)throw Error('观察预算无效')
+ const cap=Math.min(limit??budget.objects,budget.objects),objects=[]
+ let bytes=2 // JSON array brackets; each additional item contributes its JSON size plus a comma.
+ while(objects.length<cap&&offset+objects.length<items.length){
+  const item=items[offset+objects.length],size=utf8.encode(JSON.stringify(item)).length+(objects.length?1:0)
+  if(objects.length&&bytes+size>budget.bytes)break
+  objects.push(item);bytes+=size
+ }
+ const nextOffset=offset+objects.length
+ return {objects,total:items.length,offset,truncated:nextOffset<items.length,nextOffset}
 }
 
 async function render(cache,region,labels,items){
@@ -104,7 +116,7 @@ async function render(cache,region,labels,items){
   }finally{URL.revokeObjectURL(url)}
 }
 
-export async function observeDrawing(doc,args){
+export async function observeDrawing(doc,args,budget=OBSERVE_BUDGET){
   const {width,height}=doc,region=args.region??[0,0,width,height]
   if(!Array.isArray(region)||region.length!==4||!region.every(Number.isFinite)||
     region[0]<0||region[1]<0||region[2]<1||region[3]<1||region[0]+region[2]>width||region[1]+region[3]>height)
@@ -113,16 +125,16 @@ export async function observeDrawing(doc,args){
   if(ids&&doc.objects.filter(o=>ids.has(o.id)).length!==ids.size)throw Error('找不到指定的图形')
   if(cached?.doc!==doc)cached=measure(doc)
   const batch=doc.lastStroke?.batch
-  const items=[]
+  const summary=args.full!==undefined&&!args.full&&!ids,items=[]
   doc.objects.forEach((o,i)=>{
     const bounds=cached.bounds[i]
     if(ids&&!ids.has(o.id)||args.region&&!near(bounds,region))return
     const {id,type,stroke,fill,origin='unknown',editedBy,strokeBatch,groupId,order}=o
-    const info=args.full||ids?o:{id,type,stroke,fill,origin,editedBy,strokeBatch,groupId,order}
+    const info=summary?{id,type,stroke,fill,origin,editedBy,strokeBatch,groupId,order}:o
     items.push({...info,label:i+1,bounds})
   })
   const recent=items.filter(o=>batch&&o.strokeBatch===batch)
-  const page=paginate(items,args.offset??0,args.limit??120)
+  const page=paginate(items,args.offset??0,args.limit??undefined,budget)
   const image=await render(cached,region,args.labels,items)
   return {...image,region,...page,document:{width,height,objects:page.objects},recentPen:recent.map(o=>o.label),candidates:candidates(recent)}
 }
