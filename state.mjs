@@ -259,10 +259,12 @@ export function createDrawingModel(sid){
     })
   }
   function visibility(visible){
-    if(s.visible!==visible){generation=token();set({visible});stash();void view().catch(()=>{})}
+    // Showing or hiding the panel only changes the view. It must not replace the document generation or stale AI work.
+    if(s.visible!==visible){set({visible});stash();void view().catch(()=>{})}
   }
-  function snapshot(){return {generation,revision:s.revision,visible:s.visible,target:s.path||'drawings/'+s.displayName}}
-  async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot()})}
+  // Document identity only. View visibility is delivered separately so opening, panning or zooming never invalidates AI work.
+  function snapshot(){return {generation,revision:s.revision,target:s.path||'drawings/'+s.displayName}}
+  async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot(),visible:s.visible})}
   function edit(a,mergeHistory=false){
     const targets=a.action==='replace'?(a.ids??[a.id]):[a.id]
     const ids=new Set(targets)
@@ -312,7 +314,7 @@ export function createDrawingModel(sid){
     return {changedIds}
   }
   async function execute(a,ctx,active,verify){
-    if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||(ctx.visible!==undefined&&ctx.visible!==s.visible)||
+    if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||
        (ctx.generation!==undefined&&ctx.generation!==generation)||(ctx.revision!==undefined&&ctx.revision!==s.revision))
       throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
     if(a.action==='open'){
@@ -350,14 +352,14 @@ export function createDrawingModel(sid){
       const objects=expandProgram(a.program),changedIds=[]
       for(const o of objects)checkFields(o,o.type,true)
       try{validateDocument({...doc,objects:[...doc.objects,...objects.map((o,i)=>({...o,id:'preflight-'+i,stroke:o.stroke??'none',fill:o.fill??'#222222',strokeWidth:o.strokeWidth??1}))]})}catch(e){throw Error('绘画未开始，当前画布无法容纳本次结果：'+e.message)}
-      let at=0,started=false,stopped=false,expectedRevision=s.revision,expectedGeneration=generation,expectedPath=s.path
+      let at=0,started=false,stopped=false,expectedRevision=s.revision,expectedGeneration=generation,expectedPath=s.path,expectedVisible=s.visible
       const size=objects.length>1000?25:objects.length>300?8:1
       while(at<objects.length){
         if(!active())throw Error('会话已切换，绘画已停止')
-        if(generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision){stopped=true;break}
+        if(generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
         if(verify&&s.aiControl!=='stop')await verify()
         if(s.aiControl==='pause'&&active()){await new Promise(resolve=>setTimeout(resolve,100));continue}
-        if(!active()||s.aiControl==='stop'||generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision){stopped=true;break}
+        if(!active()||s.aiControl==='stop'||generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
         if(s.aiControl==='skip')at=objects.length
         else at=Math.min(objects.length,at+size)
         const end=at,from=changedIds.length
