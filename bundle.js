@@ -19,6 +19,18 @@
       if (["r", "width", "height", "rx", "fontSize"].some((k) => o[k] !== void 0 && (!Number.isFinite(o[k]) || o[k] < 0 || o[k] > 1e4))) throw Error("\u5BF9\u8C61\u5C3A\u5BF8\u65E0\u6548");
       for (const k of ["x", "y", "width", "height", "r", "x2", "y2", "tx", "ty"]) if (o[k] !== void 0 && (!Number.isFinite(o[k]) || Math.abs(o[k]) > 1e6)) throw Error("\u5BF9\u8C61\u5750\u6807\u65E0\u6548");
       if (typeof o.stroke !== "string" || typeof o.fill !== "string" || !Number.isFinite(o.strokeWidth) || o.strokeWidth < 0 || o.strokeWidth > 100) throw Error("\u5BF9\u8C61\u6837\u5F0F\u65E0\u6548");
+      if (o.opacity !== void 0 && (!Number.isFinite(o.opacity) || o.opacity < 0 || o.opacity > 1)) throw Error("\u5BF9\u8C61\u900F\u660E\u5EA6\u65E0\u6548");
+      if (o.gradient !== void 0) {
+        const g = o.gradient;
+        if (!g || typeof g !== "object" || o.fill !== "none" || !["linear", "radial"].includes(g.type) || !Array.isArray(g.stops) || g.stops.length < 2 || g.stops.length > 16) throw Error("\u6E10\u53D8\u65E0\u6548");
+        const coords = g.type === "linear" ? ["x1", "y1", "x2", "y2"] : ["cx", "cy", "r"];
+        if (coords.some((k) => g[k] !== void 0 && (!Number.isFinite(g[k]) || g[k] < 0 || g[k] > 1))) throw Error("\u6E10\u53D8\u5750\u6807\u65E0\u6548");
+        let prior = -1;
+        for (const stop of g.stops) {
+          if (!stop || !Number.isFinite(stop.offset) || stop.offset < prior || stop.offset < 0 || stop.offset > 1 || typeof stop.color !== "string" || !/^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(stop.color)) throw Error("\u6E10\u53D8\u8272\u6807\u65E0\u6548");
+          prior = stop.offset;
+        }
+      }
       if (o.type === "path" && (typeof o.d !== "string" || o.d.length > 5e4 || !/^\s*[Mm]\s*[+\-.\d]/.test(o.d) || /[\v\f]/.test(o.d) || !/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(o.d))) throw Error("\u81EA\u7531\u7EBF\u6761\u65E0\u6548");
       if (o.type === "text" && (typeof o.text !== "string" || o.text.length > 1e4 || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(o.text))) throw Error("\u6587\u5B57\u5BF9\u8C61\u65E0\u6548");
     }
@@ -27,8 +39,12 @@
   var esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   function toSVG(doc) {
     validateDocument(doc);
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + doc.width + " " + doc.height + '" width="' + doc.width + '" height="' + doc.height + '">' + doc.objects.map((o) => {
-      const a = 'transform="translate(' + (o.tx ?? 0) + " " + (o.ty ?? 0) + ')" fill="' + esc(o.fill) + '" stroke="' + esc(o.stroke) + '" stroke-width="' + o.strokeWidth + '" stroke-linecap="round" stroke-linejoin="round"';
+    const defs = doc.objects.filter((o) => o.gradient).map((o) => {
+      const g = o.gradient, coords = g.type === "linear" ? ' x1="' + (g.x1 ?? 0) + '" y1="' + (g.y1 ?? 0) + '" x2="' + (g.x2 ?? 1) + '" y2="' + (g.y2 ?? 0) + '"' : ' cx="' + (g.cx ?? 0.5) + '" cy="' + (g.cy ?? 0.5) + '" r="' + (g.r ?? 0.5) + '"';
+      return "<" + (g.type === "linear" ? "linearGradient" : "radialGradient") + ' id="dsh-gradient-' + esc(o.id) + '" gradientUnits="objectBoundingBox"' + coords + ">" + g.stops.map((s) => '<stop offset="' + s.offset + '" stop-color="' + esc(s.color) + '"/>').join("") + "</" + (g.type === "linear" ? "linearGradient" : "radialGradient") + ">";
+    }).join("");
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + doc.width + " " + doc.height + '" width="' + doc.width + '" height="' + doc.height + '">' + (defs ? "<defs>" + defs + "</defs>" : "") + doc.objects.map((o) => {
+      const fill = o.gradient ? "url(#dsh-gradient-" + esc(o.id) + ")" : esc(o.fill), a = 'transform="translate(' + (o.tx ?? 0) + " " + (o.ty ?? 0) + ')" fill="' + fill + '" stroke="' + esc(o.stroke) + '" stroke-width="' + o.strokeWidth + '"' + (o.opacity === void 0 ? "" : ' opacity="' + o.opacity + '"') + ' stroke-linecap="round" stroke-linejoin="round"';
       if (o.type === "circle") return '<circle id="' + esc(o.id) + '" cx="' + o.x + '" cy="' + o.y + '" r="' + o.r + '" ' + a + "/>";
       if (o.type === "rect") return '<rect id="' + esc(o.id) + '" x="' + o.x + '" y="' + o.y + '" width="' + o.width + '" height="' + o.height + '" rx="' + (o.rx ?? 0) + '" ' + a + "/>";
       if (o.type === "line") return '<line id="' + esc(o.id) + '" x1="' + o.x + '" y1="' + o.y + '" x2="' + o.x2 + '" y2="' + o.y2 + '" ' + a + "/>";
@@ -55,7 +71,7 @@
   var attrs = { svg: "xmlns width height viewBox", circle: "cx cy r", rect: "x y width height rx", line: "x1 y1 x2 y2", path: "d", text: "x y font-size font-family" };
   function parseAttrs(type, source) {
     const allowed = attrs[type].split(" ");
-    if (type !== "svg") allowed.push("id", "transform", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin");
+    if (type !== "svg") allowed.push("id", "transform", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity");
     const out = /* @__PURE__ */ Object.create(null), re = /\s+([\w-]+)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/y;
     let at = 0;
     while (at < source.length) {
@@ -67,7 +83,7 @@
       }
       if (!allowed.includes(m[1]) || m[1] in out) throw Error("SVG \u5C5E\u6027\u91CD\u590D\u6216\u4E0D\u53D7\u652F\u6301");
       const value = m[2] ?? m[3];
-      if (/url\s*\(|&/i.test(value)) throw Error("SVG \u5C5E\u6027\u503C\u65E0\u6548");
+      if (/url\s*\(|&/i.test(value) && !(m[1] === "fill" && /^url\(#dsh-gradient-[\w-]+\)$/.test(value))) throw Error("SVG \u5C5E\u6027\u503C\u65E0\u6548");
       out[m[1]] = value;
       at = re.lastIndex;
     }
@@ -88,7 +104,39 @@
     doc.width = a.width === void 0 ? vb?.[2] ?? doc.width : number(a.width);
     doc.height = a.height === void 0 ? vb?.[3] ?? doc.height : number(a.height);
     if (vb && (vb.length !== 4 || vb[0] !== 0 || vb[1] !== 0 || vb[2] !== doc.width || vb[3] !== doc.height)) throw Error("\u4E0D\u652F\u6301\u6B64 SVG \u89C6\u53E3");
-    const body = root[2], tag = /\s*<(circle|rect|line|path|text)\b([^<>]*?)(?:\/>|>([^<]*)<\/\1\s*>)/y;
+    let body = root[2];
+    const gradients = /* @__PURE__ */ new Map(), defs = /^\s*<defs>([\s\S]*?)<\/defs>/.exec(body);
+    if (defs) {
+      let cursor = 0, match;
+      const re = /<(linearGradient|radialGradient)\b([^<>]*)>([\s\S]*?)<\/\1>/g;
+      while (match = re.exec(defs[1])) {
+        if (defs[1].slice(cursor, match.index).trim()) throw Error("SVG \u6E10\u53D8\u5B9A\u4E49\u65E0\u6548");
+        cursor = match.index + match[0].length;
+        const type = match[1] === "linearGradient" ? "linear" : "radial", a2 = /* @__PURE__ */ Object.create(null), ar = /\s+([\w-]+)="([^"<>]*)"/g;
+        let am;
+        while (am = ar.exec(match[2])) {
+          if (am[1] in a2) throw Error("SVG \u6E10\u53D8\u5C5E\u6027\u91CD\u590D");
+          a2[am[1]] = am[2];
+        }
+        const id = /^dsh-gradient-([\w-]{1,100})$/.exec(a2.id ?? "");
+        if (!id || a2.gradientUnits !== "objectBoundingBox") throw Error("SVG \u6E10\u53D8\u6807\u8BC6\u65E0\u6548");
+        const g = { type }, coords = type === "linear" ? ["x1", "y1", "x2", "y2"] : ["cx", "cy", "r"];
+        for (const k of coords) if (a2[k] !== void 0) g[k] = number(a2[k]);
+        const stops = [], sr = /<stop\s+offset="([^"]+)"\s+stop-color="(#[a-fA-F0-9]{3}(?:[a-fA-F0-9]{3})?)"\s*\/>/g;
+        let sm, stopCursor = 0;
+        while (sm = sr.exec(match[3])) {
+          if (match[3].slice(stopCursor, sm.index).trim()) throw Error("SVG \u6E10\u53D8\u8272\u6807\u65E0\u6548");
+          stopCursor = sr.lastIndex;
+          stops.push({ offset: number(sm[1]), color: sm[2] });
+        }
+        if (match[3].slice(stopCursor).trim() || gradients.has(id[1])) throw Error("SVG \u6E10\u53D8\u5185\u5BB9\u65E0\u6548");
+        g.stops = stops;
+        gradients.set(id[1], g);
+      }
+      if (defs[1].slice(cursor).trim()) throw Error("SVG \u6E10\u53D8\u5B9A\u4E49\u65E0\u6548");
+      body = body.slice(defs[0].length);
+    }
+    const tag = /\s*<(circle|rect|line|path|text)\b([^<>]*?)(?:\/>|>([^<]*)<\/\1\s*>)/y;
     let at = 0;
     while (at < body.length) {
       tag.lastIndex = at;
@@ -102,6 +150,13 @@
       if (type !== "text" && m[3]?.trim()) throw Error("\u56FE\u5F62\u5185\u5BB9\u65E0\u6548");
       const [tx, ty] = offset(v.transform);
       const o = { type, tx, ty, id: v.id ?? "import-" + (doc.objects.length + 1), stroke: v.stroke ?? "#222222", fill: v.fill ?? (type === "text" ? "#222222" : "none"), strokeWidth: n("stroke-width", "3") };
+      if (v.fill?.startsWith("url(#dsh-gradient-")) {
+        const key = v.fill.slice(5, -1).replace(/^dsh-gradient-/, "");
+        if (!gradients.has(key)) throw Error("SVG \u6E10\u53D8\u5F15\u7528\u65E0\u6548");
+        o.fill = "none";
+        o.gradient = gradients.get(key);
+      }
+      if (v.opacity !== void 0) o.opacity = n("opacity");
       if (type === "circle") Object.assign(o, { x: n("cx"), y: n("cy"), r: n("r") });
       if (type === "rect") Object.assign(o, { x: n("x"), y: n("y"), width: n("width"), height: n("height"), rx: n("rx") });
       if (type === "line") Object.assign(o, { x: n("x1"), y: n("y1"), x2: n("x2"), y2: n("y2") });
@@ -123,7 +178,8 @@
     host.attachShadow({ mode: "closed" }).append(svg);
     document.body.append(host);
     try {
-      const bounds = Array.from(svg.children, (el, i) => {
+      const elements = Array.from(svg.children).filter((el) => el.localName !== "defs");
+      const bounds = elements.map((el, i) => {
         const o = doc.objects[i], b = el.getBBox(), pad = o.stroke === "none" ? 0 : o.strokeWidth / 2;
         const x = b.x + (o.tx ?? 0), y = b.y + (o.ty ?? 0);
         const left = Math.floor(x - pad), top = Math.floor(y - pad);
@@ -187,6 +243,11 @@
       ctx.fillText(label, left + width / 2, top + 11);
     }
   }
+  function paginate(items, offset2 = 0, limit = 120) {
+    if (!Number.isInteger(offset2) || offset2 < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw Error("\u5206\u9875\u53C2\u6570\u65E0\u6548");
+    const objects = items.slice(offset2, offset2 + limit), nextOffset = offset2 + objects.length;
+    return { objects, total: items.length, offset: offset2, truncated: nextOffset < items.length, nextOffset };
+  }
   async function render(cache, region, labels, items) {
     const key = JSON.stringify([region, labels ? items.map((o) => o.label) : null]);
     if (cache.key === key) return cache.image;
@@ -234,8 +295,83 @@
       items.push({ ...info, label: i + 1, bounds });
     });
     const recent = items.filter((o) => batch && o.strokeBatch === batch);
+    const page = paginate(items, args.offset ?? 0, args.limit ?? 120);
     const image = await render(cached, region, args.labels, items);
-    return { ...image, region, document: { width, height, objects: items }, recentPen: recent.map((o) => o.label), candidates: candidates(recent) };
+    return { ...image, region, ...page, document: { width, height, objects: page.objects }, recentPen: recent.map((o) => o.label), candidates: candidates(recent) };
+  }
+
+  // program.mjs
+  var MAX_OBJECTS = 5e3;
+  var MAX_DEPTH = 6;
+  var MAX_REPEAT = 500;
+  var MAX_PROGRAM_BYTES = 1e6;
+  var MAX_EXPANDED_COST = 3e6;
+  function expandProgram(program) {
+    if (!program || typeof program !== "object" || Array.isArray(program) || !Array.isArray(program.ops)) throw Error("\u7A0B\u5E8F\u5FC5\u987B\u5305\u542B ops \u6570\u7EC4");
+    if (new TextEncoder().encode(JSON.stringify(program)).byteLength > MAX_PROGRAM_BYTES) throw Error("\u7ED8\u753B\u7A0B\u5E8F\u8D85\u8FC7 1 MB");
+    if (program.ops.length > MAX_OBJECTS) throw Error("\u7ED8\u753B\u64CD\u4F5C\u8FC7\u591A");
+    let seed = Number.isSafeInteger(program.seed) ? program.seed >>> 0 : 1831565813;
+    const random = () => {
+      seed = seed + 1831565813 | 0;
+      let t = seed;
+      t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+    const out = [];
+    let expandedWork = 0, steps = 0, paths = 0, letters = 0, stops = 0;
+    function limit() {
+      throw Object.assign(Error("\u7ED8\u753B\u8BA1\u7B97\u91CF\u8D85\u8FC7\u9650\u5236\uFF0C\u8BF7\u62C6\u5206\u7A0B\u5E8F"), { code: "PROGRAM_LIMIT" });
+    }
+    function value(v) {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) throw Error("\u5750\u6807\u5FC5\u987B\u662F\u6709\u9650\u6570\u5B57");
+        return v;
+      }
+      if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && Array.isArray(v.random) && v.random.length === 2) {
+        const [a, b] = v.random;
+        if (![a, b].every(Number.isFinite) || b < a) throw Error("random \u8303\u56F4\u65E0\u6548");
+        return a + random() * (b - a);
+      }
+      if (typeof v === "string" || v === null || typeof v === "boolean") return v;
+      throw Error("\u4E0D\u652F\u6301\u7684\u7ED8\u753B\u503C");
+    }
+    function walk(ops, depth = 0, dx = 0, dy = 0) {
+      if (++steps > 2e4) limit();
+      if (depth > MAX_DEPTH || !Array.isArray(ops)) throw Error("\u7A0B\u5E8F\u5D4C\u5957\u5C42\u7EA7\u65E0\u6548");
+      for (const op of ops) {
+        if (out.length >= MAX_OBJECTS) throw Error("\u7ED8\u753B\u5BF9\u8C61\u8D85\u8FC7 5000 \u4E2A");
+        if (op?.repeat !== void 0) {
+          const r = op.repeat;
+          if (!r || !Number.isInteger(r.count) || r.count < 0 || r.count > MAX_REPEAT || !Array.isArray(r.ops)) throw Error("repeat \u53C2\u6570\u65E0\u6548");
+          const sx = Number(r.step?.x ?? 0), sy = Number(r.step?.y ?? 0);
+          if (!Number.isFinite(sx) || !Number.isFinite(sy)) throw Error("repeat \u4F4D\u79FB\u65E0\u6548");
+          for (let i = 0; i < r.count; i++) walk(r.ops, depth + 1, dx + sx * i, dy + sy * i);
+          continue;
+        }
+        if (!op || typeof op !== "object" || Array.isArray(op)) throw Error("\u7ED8\u753B\u64CD\u4F5C\u65E0\u6548");
+        paths += typeof op.d === "string" ? op.d.length : 0;
+        letters += typeof op.text === "string" ? op.text.length : 0;
+        stops += op.gradient?.stops?.length ?? 0;
+        if (paths > 2e6 || letters > 2e5 || stops > 16e3 || Object.keys(op).length > 24) limit();
+        const item = /* @__PURE__ */ Object.create(null);
+        for (const [key, v] of Object.entries(op)) item[key] = key === "gradient" ? v : value(v);
+        if (typeof item.type !== "string") throw Error("\u7ED8\u753B\u5BF9\u8C61\u7F3A\u5C11 type");
+        const cost = 256 + (typeof item.d === "string" ? item.d.length : 0) + (typeof item.text === "string" ? item.text.length * 2 : 0) + (Array.isArray(item.gradient?.stops) ? item.gradient.stops.length * 40 : 0);
+        expandedWork += cost;
+        if (expandedWork > MAX_EXPANDED_COST) limit();
+        for (const key of ["x", "x2"]) if (typeof item[key] === "number") item[key] += dx;
+        for (const key of ["y", "y2"]) if (typeof item[key] === "number") item[key] += dy;
+        out.push(item);
+      }
+    }
+    walk(program.ops);
+    if (!out.length) throw Error("\u7A0B\u5E8F\u6CA1\u6709\u751F\u6210\u7ED8\u753B\u5BF9\u8C61");
+    const doc = createDocument();
+    doc.objects = out.map((o, i) => ({ ...o, id: "program-" + i, stroke: o.stroke ?? "none", fill: o.fill ?? "#222222", strokeWidth: o.strokeWidth ?? 1 }));
+    validateDocument(doc);
+    Object.defineProperty(out, "expandedWork", { value: expandedWork, enumerable: false });
+    return out;
   }
 
   // state.mjs
@@ -254,8 +390,21 @@
     }
     if (!(await send("claim", owner)).claimed) return;
     let result;
+    async function verify() {
+      let timer;
+      try {
+        const reply = await Promise.race([call("claim", owner), new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), 2e3);
+        })]);
+        if (reply?.claimed) return;
+      } catch {
+      } finally {
+        clearTimeout(timer);
+      }
+      throw Object.assign(Error("\u4EFB\u52A1\u5DF2\u53D6\u6D88\u6216\u8FDE\u63A5\u8D85\u65F6\uFF0C\u6267\u884C\u7ED3\u679C\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u753B\u5E03"), { code: "UNKNOWN_RESULT" });
+    }
     try {
-      result = await execute();
+      result = await execute(verify);
     } catch (e) {
       result = { error: e.message };
     }
@@ -306,7 +455,7 @@
   function checkFields(values, type, creating) {
     const fields = { circle: ["x", "y", "r"], rect: ["x", "y", "width", "height", "rx"], line: ["x", "y", "x2", "y2"], path: ["d"], text: ["x", "y", "text", "fontSize"] };
     if (!Object.hasOwn(fields, type)) throw Error("\u56FE\u5F62\u7C7B\u578B\u65E0\u6548");
-    const allowed = [...fields[type], "stroke", "fill", "strokeWidth", "tx", "ty"];
+    const allowed = [...fields[type], "stroke", "fill", "strokeWidth", "opacity", "gradient", "tx", "ty"];
     if (creating) allowed.push("type");
     for (const key of Object.keys(values)) if (!allowed.includes(key)) throw Error("\u4E0D\u652F\u6301\u5C5E\u6027 " + key);
   }
@@ -324,6 +473,8 @@
       dirty: false,
       tool: "pen",
       size: 6,
+      aiWriteLock: false,
+      aiOperation: "",
       status: "",
       zoom: 1,
       color: "#2463eb",
@@ -386,6 +537,7 @@
     }
     function autosave() {
       clearTimeout(timer);
+      if (s.aiStatus === "busy") return;
       if (restored || !s.dirty) return;
       timer = setTimeout(() => {
         if (s.dirty) void save(void 0, false).catch(() => {
@@ -405,7 +557,8 @@
       stash();
       autosave();
     }
-    function commit(next, selected = [], source = "user") {
+    function commit(next, selected = [], source = "user", mergeHistory = false) {
+      if (s.aiWriteLock && source !== "ai") throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u7F16\u8F91");
       const prior = new Map(doc.objects.map((o) => [o.id, o]));
       const now = Date.now(), last = doc.lastStroke;
       const batch = source === "pen" && last && now >= last.time && now - last.time < 3e4 ? last.batch : s.revision + 1;
@@ -418,17 +571,24 @@
         return { ...o, origin, strokeBatch, editedBy: actor, order: prev ? prev.order : s.revision + 1 };
       }) };
       validateDocument(next);
-      history = history.slice(0, cursor + 1);
-      history.push(next);
-      if (history.length > 51) history.shift();
-      cursor = history.length - 1;
+      if (mergeHistory && cursor === history.length - 1) history[cursor] = next;
+      else {
+        history = history.slice(0, cursor + 1);
+        history.push(next);
+        if (history.length > 51) history.shift();
+        cursor = history.length - 1;
+      }
       change(next, selected);
     }
-    function undo() {
+    function undo(internal = false) {
+      if (s.aiWriteLock && !internal) return false;
       if (s.canUndo) change(history[--cursor]);
+      return true;
     }
-    function redo() {
+    function redo(internal = false) {
+      if (s.aiWriteLock && !internal) return false;
       if (s.canRedo) change(history[++cursor]);
+      return true;
     }
     function selectionIds(id, individual = false) {
       const target = doc.objects.find((o) => o.id === id);
@@ -462,6 +622,7 @@
       return next;
     }
     async function save(path, manual = true, expectedRevision, active = () => true, keepDirectory = false) {
+      if (s.aiWriteLock) throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u4FDD\u5B58");
       path = path?.trim() || s.path || "drawings/" + s.displayName;
       if (!keepDirectory && path !== s.path && !path.includes("/") && !path.includes(String.fromCharCode(92))) path = "drawings/" + path;
       if (!path.toLowerCase().endsWith(".svg")) path += ".svg";
@@ -538,13 +699,17 @@
       else stash();
     }
     async function newDocument() {
+      if (s.aiWriteLock) {
+        set({ status: "\u8BF7\u5148\u505C\u6B62 AI \u7ED8\u753B\uFF0C\u518D\u65B0\u5EFA\u753B\u5E03" });
+        return false;
+      }
       if (s.busy) {
         set({ status: "\u8BF7\u7B49\u5F85\u6587\u4EF6\u64CD\u4F5C\u5B8C\u6210\u540E\u518D\u65B0\u5EFA" });
         return false;
       }
       const before = doc;
       if (s.dirty && !await (api.confirmDiscard || globalThis.confirm)("\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u786E\u5B9A\u653E\u5F03\u4FEE\u6539\u5E76\u65B0\u5EFA\u753B\u5E03\u5417\uFF1F")) return false;
-      if (doc !== before) {
+      if (s.aiWriteLock || doc !== before) {
         set({ status: "\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C" });
         return false;
       }
@@ -553,12 +718,13 @@
       });
       return true;
     }
-    async function open(path, active = () => true) {
+    async function open(path, active = () => true, internal = false) {
+      if (s.aiWriteLock && !internal) throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u5148\u505C\u6B62\u4EFB\u52A1\u518D\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1");
       path = path?.trim();
       if (!path) throw Error("\u8BF7\u8F93\u5165\u5DE5\u4F5C\u533A\u4E2D\u7684 SVG \u6587\u4EF6\u8DEF\u5F84");
       const requestGeneration = generation, before = doc, requestPath = s.path;
       return serial(async () => {
-        const current = () => active() && doc === before && generation === requestGeneration && requestPath === s.path;
+        const current = () => active() && (internal || !s.aiWriteLock) && doc === before && generation === requestGeneration && requestPath === s.path;
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
         if (s.dirty && !await (api.confirmDiscard || globalThis.confirm)("\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u4ECD\u8981\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1\u5417\uFF1F")) return false;
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
@@ -596,7 +762,7 @@
     async function view() {
       await call("view", { path: s.path, version: s.fileVersion, ...snapshot() });
     }
-    function edit(a) {
+    function edit(a, mergeHistory = false) {
       const targets = a.action === "replace" ? a.ids ?? [a.id] : [a.id];
       const ids = new Set(targets);
       let objects = [...doc.objects];
@@ -647,14 +813,14 @@
         default:
           throw Error("\u672A\u77E5\u7ED8\u753B\u64CD\u4F5C");
       }
-      commit({ ...doc, objects }, [], "ai");
+      commit({ ...doc, objects }, [], "ai", mergeHistory);
       return { changedIds };
     }
-    async function execute(a, ctx, active) {
+    async function execute(a, ctx, active, verify) {
       if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.visible !== void 0 && ctx.visible !== s.visible || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
         throw Object.assign(Error("\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u672C\u6B21\u64CD\u4F5C\u5DF2\u505C\u6B62"), { code: "CANVAS_CHANGED" });
       if (a.action === "open") {
-        if (!await open(a.path, active)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
+        if (!await open(a.path, active, true)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
         visibility(true);
         return { path: s.path };
       }
@@ -680,26 +846,71 @@
       if (a.action === "undo" || a.action === "redo") {
         if (a.action === "undo" ? !s.canUndo : !s.canRedo) throw Error("\u6CA1\u6709\u53EF\u64A4\u9500\u6216\u91CD\u505A\u7684\u64CD\u4F5C");
         const previous = doc.objects;
-        if (a.action === "undo") undo();
-        else redo();
+        if (a.action === "undo") undo(true);
+        else redo(true);
         const changedIds = doc.objects.filter((o, i) => o !== previous[i]).map((o) => o.id);
         return { document: doc, changedIds };
+      }
+      if (a.action === "script") {
+        const objects = expandProgram(a.program), changedIds = [];
+        for (const o of objects) checkFields(o, o.type, true);
+        try {
+          validateDocument({ ...doc, objects: [...doc.objects, ...objects.map((o, i) => ({ ...o, id: "preflight-" + i, stroke: o.stroke ?? "none", fill: o.fill ?? "#222222", strokeWidth: o.strokeWidth ?? 1 }))] });
+        } catch (e) {
+          throw Error("\u7ED8\u753B\u672A\u5F00\u59CB\uFF0C\u5F53\u524D\u753B\u5E03\u65E0\u6CD5\u5BB9\u7EB3\u672C\u6B21\u7ED3\u679C\uFF1A" + e.message);
+        }
+        let at = 0, started = false, stopped = false, expectedRevision = s.revision, expectedGeneration = generation, expectedPath = s.path;
+        const size = objects.length > 1e3 ? 25 : objects.length > 300 ? 8 : 1;
+        while (at < objects.length) {
+          if (!active()) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u7ED8\u753B\u5DF2\u505C\u6B62");
+          if (generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision) {
+            stopped = true;
+            break;
+          }
+          if (verify && s.aiControl !== "stop") await verify();
+          if (s.aiControl === "pause" && active()) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            continue;
+          }
+          if (!active() || s.aiControl === "stop" || generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision) {
+            stopped = true;
+            break;
+          }
+          if (s.aiControl === "skip") at = objects.length;
+          else at = Math.min(objects.length, at + size);
+          const end = at, from = changedIds.length;
+          const result2 = edit({ action: "draw", objects: objects.slice(from, end) }, started);
+          started = true;
+          changedIds.push(...result2.changedIds);
+          expectedRevision = s.revision;
+          const last = objects[Math.max(from, end - 1)], nums = last.type === "path" ? last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number) ?? [] : [];
+          const cursor2 = last.type === "rect" ? { x: last.x + last.width / 2, y: last.y + last.height / 2 } : last.type === "line" ? { x: last.x2, y: last.y2 } : last.type === "path" && nums.length > 1 ? { x: nums.at(-2), y: nums.at(-1) } : { x: last.x ?? 0, y: last.y ?? 0 };
+          set({ aiNotice: s.aiControl === "skip" ? "\u5DF2\u8DF3\u8FC7\u7ED8\u5236\u52A8\u753B" : "\u6B63\u5728\u7ED8\u753B " + end + " / " + objects.length, aiProgress: end / objects.length, aiCursor: cursor2 });
+          if (at < objects.length) await new Promise((resolve) => setTimeout(resolve, Math.max(8, 45 / (s.aiSpeed || 1))));
+        }
+        set({ aiControl: "", aiProgress: at / objects.length, aiCursor: null });
+        return { changedIds, stopped };
       }
       const result = edit(a);
       if (a.action === "draw") visibility(true);
       return result;
     }
-    async function run(job, active = () => true) {
-      if (s.aiStatus === "busy") return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
-      set({ aiStatus: "busy", aiNotice: "AI \u6B63\u5728\u5904\u7406\u753B\u5E03\u64CD\u4F5C", changedIds: [] });
+    async function run(job, active = () => true, verify) {
+      if (s.aiWriteLock || s.aiStatus === "busy") return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
+      if (s.busy && s.status === "\u6B63\u5728\u6253\u5F00\u2026") return { error: "\u753B\u5E03\u6B63\u5728\u6253\u5F00\u4F5C\u54C1\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+      clearTimeout(timer);
+      const aiWriteLock = ["draw", "script", "update", "remove", "duplicate", "reorder", "replace", "undo", "redo", "open"].includes(job.args.action);
+      set({ aiStatus: "busy", aiWriteLock, aiOperation: job.args.action, aiNotice: job.args.action === "script" ? "AI \u6B63\u5728\u51C6\u5907\u7ED8\u753B" : "AI \u6B63\u5728\u5904\u7406\u753B\u5E03\u64CD\u4F5C", changedIds: [], aiControl: "", aiSpeed: 1, aiProgress: 0 });
       try {
         if (!["state", "read"].includes(job.args.action) && (!job.turn?.generation || !Number.isSafeInteger(job.turn.revision))) throw Error("\u7F3A\u5C11\u753B\u5E03\u72B6\u6001");
-        const data = await execute(job.args, job.turn ?? {}, active);
+        const data = await execute(job.args, job.turn ?? {}, active, verify);
         const changedIds = data.changedIds ?? [];
-        set({ aiStatus: "done", aiNotice: changedIds.length ? "AI \u5DF2\u5904\u7406 " + changedIds.length + " \u4E2A\u5BF9\u8C61" : "AI \u64CD\u4F5C\u5DF2\u5B8C\u6210", changedIds });
+        set({ aiStatus: "done", aiWriteLock: false, aiOperation: "", aiNotice: data.stopped ? "\u7ED8\u753B\u5DF2\u505C\u6B62\uFF0C\u5DF2\u5B8C\u6210\u90E8\u5206\u5DF2\u4FDD\u7559" : changedIds.length ? "AI \u5DF2\u5904\u7406 " + changedIds.length + " \u4E2A\u5BF9\u8C61" : "AI \u64CD\u4F5C\u5DF2\u5B8C\u6210", changedIds, aiControl: "", aiCursor: null });
+        autosave();
         return { success: true, snapshot: snapshot(), ...data };
       } catch (e) {
-        set({ aiStatus: "error", aiNotice: e.message, changedIds: [] });
+        set({ aiStatus: "error", aiWriteLock: false, aiOperation: "", aiNotice: e.message, changedIds: [], aiControl: "", aiCursor: null });
+        autosave();
         return { error: e.message, code: e.code };
       }
     }
@@ -713,17 +924,25 @@
       set,
       sub,
       call,
-      commit,
-      undo,
-      redo,
+      commit: (next, selected, source) => commit(next, selected, source === "pen" ? "pen" : "user"),
+      undo: () => undo(),
+      redo: () => redo(),
       save,
       rename,
       newDocument,
-      open,
+      open: (path, active) => open(path, active),
       view,
       snapshot,
       run,
       visibility,
+      control: (action) => {
+        if (s.aiOperation !== "script" || s.aiControl === "stop") return;
+        if (action === "pause") set({ aiControl: s.aiControl === "pause" ? "run" : "pause", aiNotice: s.aiControl === "pause" ? "\u7EE7\u7EED\u7ED8\u753B" : "\u7ED8\u753B\u5DF2\u6682\u505C" });
+        else if (["skip", "stop"].includes(action)) set({ aiControl: action, aiNotice: action === "skip" ? "\u6B63\u5728\u5B8C\u6210\u5269\u4F59\u7ED8\u753B" : "\u6B63\u5728\u505C\u6B62\u7ED8\u753B" });
+      },
+      setSpeed: (speed) => {
+        if (s.aiOperation === "script" && [1, 2, 4].includes(speed)) set({ aiSpeed: speed });
+      },
       selectionIds,
       select,
       transformSelection
@@ -879,6 +1098,9 @@
         individual.current = null;
       }, [sessionId, s.path]);
       useEffect(() => {
+        if (s.aiStatus === "busy") cancel();
+      }, [s.aiStatus]);
+      useEffect(() => {
         if (!s.changedIds?.length) {
           setFlash([]);
           return;
@@ -927,7 +1149,7 @@
       }
       async function confirmDialog(e, path) {
         e?.preventDefault();
-        if (dialog.busy) return;
+        if (dialog.busy || m.s.aiWriteLock) return;
         const current = dialog, value = path ?? input.current.value.trim();
         const fail = (error) => setDialog((d) => d?.save === current.save ? { ...d, busy: false, error } : d);
         if (!value) {
@@ -1003,8 +1225,8 @@
           if (!e.repeat) m.set({ spacePan: true });
         }
       }
-      function button(label, action, { glyph, active, disabled = false, ...extra } = {}) {
-        return h("button", { type: "button", title: label, "aria-label": label, ...active !== void 0 ? { "aria-pressed": active } : {}, disabled, onClick: action, ...extra }, glyph ? icon(glyph) : label);
+      function button(label, action, { glyph, active, disabled = false, allowDuringAI = false, ...extra } = {}) {
+        return h("button", { type: "button", title: label, "aria-label": label, ...active !== void 0 ? { "aria-pressed": active } : {}, disabled: disabled || (s.aiStatus === "busy" || s.aiWriteLock) && !allowDuringAI, onClick: action, ...extra }, glyph ? icon(glyph) : label);
       }
       function tool(label, name, glyph) {
         return button(label, () => m.set({ tool: name }), { glyph, active: s.tool === name });
@@ -1026,6 +1248,7 @@
           e.currentTarget.setPointerCapture(e.pointerId);
           return;
         }
+        if (s.aiWriteLock) return;
         const id = e.target.closest("[data-id]")?.dataset.id;
         let old = doc.objects.find((o) => o.id === id);
         if (!e.target.closest("[data-canvas]")) return;
@@ -1195,8 +1418,9 @@
         const p = Array.isArray(s.preview) ? s.preview.find((p2) => p2.id === o.id) : s.preview?.id === o.id ? s.preview : null;
         if (!preview && p) o = p;
         const selected = s.selected.includes(o.id), hot = flash.includes(o.id);
-        const common = { key: o.id, "data-id": o.id, transform: "translate(" + (o.tx ?? 0) + " " + (o.ty ?? 0) + ")", stroke: o.stroke, fill: o.fill, strokeWidth: o.strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", style: { outline: selected ? "2px dashed var(--dd-focus)" : hot ? "3px solid var(--dd-focus)" : void 0, outlineOffset: 3 }, onDoubleClick: (e) => {
+        const common = { key: o.id, "data-id": o.id, transform: "translate(" + (o.tx ?? 0) + " " + (o.ty ?? 0) + ")", stroke: o.stroke, fill: o.gradient ? "url(#dsh-gradient-" + o.id + ")" : o.fill, strokeWidth: o.strokeWidth, opacity: o.opacity, strokeLinecap: "round", strokeLinejoin: "round", style: { outline: selected ? "2px dashed var(--dd-focus)" : hot ? "3px solid var(--dd-focus)" : void 0, outlineOffset: 3 }, onDoubleClick: (e) => {
           e.stopPropagation();
+          if (m.s.aiWriteLock) return;
           individual.current = o.id;
           m.select(m.selectionIds(o.id, true));
           if (o.type === "text") {
@@ -1227,7 +1451,7 @@
         m.set({ tool: t });
         close();
       }, { active: s.tool === t, role: "menuitem" })));
-      const status = s.storageError || s.error || (s.aiStatus === "busy" || s.aiStatus === "error" ? s.aiNotice || s.notice || "\u5904\u7406\u4E2D\u2026" : s.status || s.notice || "\u81EA\u52A8\u4FDD\u5B58");
+      const status = s.storageError || s.error || (s.aiStatus === "busy" || s.aiStatus === "error" ? s.aiNotice || s.notice || "\u5904\u7406\u4E2D\u2026" : (s.aiNotice?.startsWith("\u7ED8\u753B\u5DF2\u505C\u6B62") && s.changedIds.length ? s.aiNotice : s.status) || s.notice || "\u81EA\u52A8\u4FDD\u5B58");
       const zoom = (f) => setView((v) => ({ ...v, scale: Math.max(0.05, Math.min(8, scale * f)) }));
       return h(
         "section",
@@ -1242,13 +1466,16 @@
           h("div", { className: "dd-group", role: "group", "aria-label": "\u7ED8\u753B\u5DE5\u5177" }, tool("\u9009\u62E9", "select", "select"), tool("\u753B\u7B14", "pen", "pen"), tool("\u6A61\u76AE\u64E6", "erase", "erase"), button("\u5F62\u72B6", (e) => openMenu("shape", e), { glyph: "shape", active: ["rect", "circle", "line", "arrow"].includes(s.tool), "aria-haspopup": "menu", "aria-expanded": menu === "shape" }), tool("\u6587\u5B57", "text", "text"), tool("\u5E73\u79FB", "pan", "pan")),
           h("div", { className: "dd-file" }, button("\u4FDD\u5B58\u4F5C\u54C1", () => run(() => m.save()), { disabled: !!s.busy }), button("\u66F4\u591A\u64CD\u4F5C", (e) => openMenu("file", e), { glyph: "file", "aria-haspopup": "menu", "aria-expanded": menu === "file" }))
         ),
-        h("div", { className: "dd-properties" }, h("input", { type: "color", value: s.color, "aria-label": "\u989C\u8272", onChange: (e) => color(e.target.value) }), h("div", { className: "dd-colors", "aria-label": "\u6700\u8FD1\u989C\u8272" }, ...colors.map((c) => h("button", { key: c, type: "button", title: c, "aria-label": "\u989C\u8272 " + c, "aria-pressed": s.color === c, className: "dd-swatch", style: { background: c }, onClick: () => color(c) }))), h("label", null, "\u7C97\u7EC6", h("input", { type: "range", min: 1, max: 40, value: s.size, "aria-label": "\u7B14\u753B\u7C97\u7EC6", onChange: (e) => m.set({ size: Number(e.target.value) }) })), h("svg", { width: 42, height: 28, "aria-label": s.size + " px \u7B14\u753B\u9884\u89C8" }, h("line", { x1: 8, x2: 34, y1: 14, y2: 14, stroke: s.color, strokeWidth: s.size, strokeLinecap: "round" }))),
+        h("div", { className: "dd-properties" }, h("input", { type: "color", value: s.color, "aria-label": "\u989C\u8272", disabled: s.aiWriteLock, onChange: (e) => color(e.target.value) }), h("div", { className: "dd-colors", "aria-label": "\u6700\u8FD1\u989C\u8272" }, ...colors.map((c) => h("button", { key: c, type: "button", title: c, "aria-label": "\u989C\u8272 " + c, "aria-pressed": s.color === c, className: "dd-swatch", style: { background: c }, onClick: () => color(c) }))), h("label", null, "\u7C97\u7EC6", h("input", { type: "range", min: 1, max: 40, value: s.size, "aria-label": "\u7B14\u753B\u7C97\u7EC6", disabled: s.aiWriteLock, onChange: (e) => m.set({ size: Number(e.target.value) }) })), h("svg", { width: 42, height: 28, "aria-label": s.size + " px \u7B14\u753B\u9884\u89C8" }, h("line", { x1: 8, x2: 34, y1: 14, y2: 14, stroke: s.color, strokeWidth: s.size, strokeLinecap: "round" }))),
         h("main", { ref: host, className: "dd-workspace", onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: cancel, onLostPointerCapture: cancel, onWheel: (e) => {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
             zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
           } else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
-        } }, h("svg", { "data-canvas": true, role: "img", "aria-label": "\u7ED8\u753B\u753B\u5E03", tabIndex: 0, xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + doc.width + " " + doc.height, width: doc.width * scale, height: doc.height * scale, style: { flexShrink: 0, background: "#fff", transform: "translate(" + view.x + "px," + view.y + "px)", touchAction: "none", cursor: s.tool === "pan" || s.spacePan ? "grab" : s.tool === "select" ? "default" : "crosshair" } }, ...(s.erasePreview ?? doc.objects).map((o) => object(o)), s.preview && !Array.isArray(s.preview) && s.tool !== "select" && object(s.preview, true)), !doc.objects.length && !s.preview && scale >= 0.3 && doc.width * scale >= 240 && doc.height * scale >= 64 && h("div", { className: "dd-empty", style: { "--dd-view-x": view.x + "px", "--dd-view-y": view.y + "px" } }, icon("pen"), h("span", null, "\u76F4\u63A5\u5728\u8FD9\u91CC\u753B\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u753B\u4EC0\u4E48"))),
+        } }, h("svg", { "data-canvas": true, role: "img", "aria-label": "\u7ED8\u753B\u753B\u5E03", tabIndex: 0, xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + doc.width + " " + doc.height, width: doc.width * scale, height: doc.height * scale, style: { flexShrink: 0, background: "#fff", transform: "translate(" + view.x + "px," + view.y + "px)", touchAction: "none", cursor: s.tool === "pan" || s.spacePan ? "grab" : s.tool === "select" ? "default" : "crosshair" } }, ...doc.objects.some((o) => o.gradient) ? [h("defs", null, ...doc.objects.filter((o) => o.gradient).map((o) => {
+          const g = o.gradient;
+          return h(g.type === "linear" ? "linearGradient" : "radialGradient", { key: o.id, id: "dsh-gradient-" + o.id, gradientUnits: "objectBoundingBox", x1: g.x1 ?? 0, y1: g.y1 ?? 0, x2: g.x2 ?? 1, y2: g.y2 ?? 0, cx: g.cx ?? 0.5, cy: g.cy ?? 0.5, r: g.r ?? 0.5 }, ...g.stops.map((s2, i) => h("stop", { key: i, offset: s2.offset, stopColor: s2.color })));
+        }))] : [], ...(s.erasePreview ?? doc.objects).map((o) => object(o)), s.preview && !Array.isArray(s.preview) && s.tool !== "select" && object(s.preview, true), s.aiCursor && h("circle", { cx: s.aiCursor.x, cy: s.aiCursor.y, r: 7 / scale, fill: "var(--dsw-alias-link,#2563eb)", stroke: "#fff", strokeWidth: 2 / scale, pointerEvents: "none" })), !doc.objects.length && !s.preview && scale >= 0.3 && doc.width * scale >= 240 && doc.height * scale >= 64 && h("div", { className: "dd-empty", style: { "--dd-view-x": view.x + "px", "--dd-view-y": view.y + "px" } }, icon("pen"), h("span", null, "\u76F4\u63A5\u5728\u8FD9\u91CC\u753B\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u753B\u4EC0\u4E48"))),
         s.selected.length > 0 && h("div", { className: "dd-selection" }, h("span", null, "\u5DF2\u9009 " + s.selected.length + " \u4E2A\u5BF9\u8C61"), button("\u8BA9AI\u4FEE\u6539", () => run(() => insertInstruction("\u8BF7\u4FEE\u6539\u7ED8\u753B\u753B\u5E03\u4E2D\u5F53\u524D\u9009\u4E2D\u7684\u5BF9\u8C61\uFF0C\u5177\u4F53\u8981\u6C42\u662F\uFF1A", inputActions))), button("\u5220\u9664\u9009\u4E2D\u5BF9\u8C61", () => run(() => {
           m.commit({ ...doc, objects: doc.objects.filter((o) => !s.selected.includes(o.id)) });
         }))),
@@ -1256,7 +1483,7 @@
           if (m.s.revision === s.revision) m.undo();
           setFlash([]);
         }, { disabled: !s.canUndo })),
-        h("footer", null, h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, button("\u7F29\u5C0F", () => zoom(1 / 1.2)), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), {}), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2)), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit" }))),
+        h("footer", null, s.aiOperation === "script" && h("div", { className: "dd-ai-controls", style: { display: "flex", gap: 4, alignItems: "center" } }, button(s.aiControl === "pause" ? "\u7EE7\u7EED" : "\u6682\u505C", () => m.control("pause"), { allowDuringAI: true }), button((s.aiSpeed || 1) + "\xD7", () => m.setSpeed((s.aiSpeed || 1) === 1 ? 2 : (s.aiSpeed || 1) === 2 ? 4 : 1), { allowDuringAI: true }), button("\u8DF3\u8FC7", () => m.control("skip"), { allowDuringAI: true }), button("\u505C\u6B62", () => m.control("stop"), { allowDuringAI: true })), h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, button("\u7F29\u5C0F", () => zoom(1 / 1.2), { allowDuringAI: true }), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), { allowDuringAI: true }), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2), { allowDuringAI: true }), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit", allowDuringAI: true }))),
         menu === "file" && fileMenu,
         menu === "shape" && shapeMenu,
         discard && h("div", { className: "dd-backdrop" }, h("div", { ref: popup, className: "dd-dialog", role: "alertdialog", "aria-modal": true, "aria-label": "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539" }, h("h2", null, "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1F"), h("p", null, "\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5C06\u4E22\u5931\u3002"), h("div", { className: "dd-dialog-actions" }, button("\u4FDD\u7559\u4FEE\u6539", () => resolveDiscard(false)), button("\u653E\u5F03\u4FEE\u6539", () => resolveDiscard(true))))),
@@ -1313,7 +1540,10 @@
       ctx.effect(() => ctx.sidebarRightTabs.register({ id: key, kind, title: () => "\u7ED8\u753B", keepMounted: true, guide: [{ id: "drawing", order: 42, title: () => "\u7ED8\u753B", description: () => "\u8349\u7ED8\u5E76\u8BA9 AI \u5E2E\u4F60\u5B8C\u6210\u753B\u9762", icon }] }));
       ctx.effect(() => ctx.sidebarRight.registerCloseHandler(kind, (sid) => {
         const m = models.get(sid);
-        if (m) m.visibility(false);
+        if (m) {
+          if (m.s.aiStatus === "busy") m.control("stop");
+          m.visibility(false);
+        }
       }));
       function Entry({ sessionId }) {
         useEffect(() => {
@@ -1322,8 +1552,15 @@
           async function poll() {
             try {
               const j = await m.call("poll");
-              if (j.id && !stop) await deliverDrawingJob(m.call, j.id, async () => {
-                let result = stop ? { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" } : await m.run(j, () => !stop);
+              if (j.id && !stop) await deliverDrawingJob(m.call, j.id, async (verify) => {
+                if (j.args.action === "script" && !stop) {
+                  const current = m.snapshot();
+                  if (!j.turn || Object.keys(current).some((k) => j.turn[k] !== current[k])) return { code: "CANVAS_CHANGED", error: "\u753B\u5E03\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4" };
+                  m.visibility(true);
+                  show(sessionId);
+                  j.turn = m.snapshot();
+                }
+                let result = stop ? { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" } : await m.run(j, () => !stop, verify);
                 if (stop) result = { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" };
                 if (result.success && ["state", "open", "draw"].includes(j.args.action)) {
                   m.visibility(true);

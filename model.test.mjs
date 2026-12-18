@@ -1,8 +1,50 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDocument,fromSVG,toSVG,validateDocument} from './model.mjs'
+import {paginate} from './observe.mjs'
+import {expandProgram} from './program.mjs'
 test('SVG roundtrip preserves editable primitives and escapes text',()=>{const d=createDocument();d.objects.push({id:'circle-a',type:'circle',x:40,y:50,r:30,stroke:'#222',fill:'#f00',strokeWidth:3},{id:'label',type:'text',x:20,y:20,text:'<& melon',stroke:'none',fill:'#222',strokeWidth:0});const out=fromSVG(toSVG(d));assert.equal(out.objects[0].r,30);assert.equal(out.objects[1].text,'<& melon')})
 test('rejects duplicate IDs, unsafe SVG and invalid paths',()=>{const d=createDocument();d.objects.push({id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2},{id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2});assert.throws(()=>validateDocument(d));assert.throws(()=>fromSVG('<!DOCTYPE svg><svg/>'));assert.throws(()=>fromSVG('<svg><path d="M0 0;evil()"/></svg>'))})
+
+test('opacity remains editable across SVG roundtrips and rejects out-of-range values',()=>{
+ const d=createDocument();d.objects.push({id:'fade',type:'rect',x:0,y:0,width:80,height:30,rx:0,tx:0,ty:0,stroke:'none',fill:'#2463eb',strokeWidth:0,opacity:.35})
+ const svg=toSVG(d)
+ assert.match(svg,/opacity="0.35"/)
+ assert.deepEqual(fromSVG(svg),d)
+ for(const opacity of [-.01,1.01,NaN])assert.throws(()=>toSVG({...d,objects:[{...d.objects[0],opacity}]}))
+})
+
+test('safe linear and radial gradients roundtrip while external SVG references stay rejected',()=>{
+ const d=createDocument();d.objects.push({id:'sky',type:'rect',x:0,y:0,width:1200,height:800,rx:0,tx:0,ty:0,stroke:'none',fill:'none',strokeWidth:0,gradient:{type:'linear',x1:0,y1:0,x2:0,y2:1,stops:[{offset:0,color:'#10203f'},{offset:1,color:'#de936b'}]}},{id:'moon',type:'circle',x:500,y:200,r:80,tx:0,ty:0,stroke:'none',fill:'none',strokeWidth:0,gradient:{type:'radial',cx:.5,cy:.5,r:.5,stops:[{offset:0,color:'#fff'},{offset:1,color:'#d99'}]}})
+ const svg=toSVG(d);assert.match(svg,/<linearGradient/);assert.match(svg,/<radialGradient/);assert.deepEqual(fromSVG(svg),d)
+ assert.throws(()=>fromSVG('<svg><rect id="x" fill="url(https://bad)"/></svg>'))
+ assert.throws(()=>toSVG({...d,objects:[{...d.objects[0],gradient:{...d.objects[0].gradient,stops:[{offset:0,color:'url(#x)'},{offset:1,color:'#fff'}]}}]}))
+})
+
+test('large object summaries paginate with stable offsets and validate bounds',()=>{
+ const items=Array.from({length:1300},(_,id)=>({id}))
+ const first=paginate(items),second=paginate(items,first.nextOffset,500),last=paginate(items,1200,500)
+ assert.equal(first.objects.length,120);assert.equal(first.truncated,true);assert.equal(first.nextOffset,120)
+ assert.equal(second.objects.length,500);assert.equal(second.objects[0].id,120)
+ assert.equal(last.objects.length,100);assert.equal(last.truncated,false);assert.equal(last.nextOffset,1300)
+ assert.throws(()=>paginate(items,-1));assert.throws(()=>paginate(items,0,501))
+})
+
+test('bounded drawing programs repeat and generate deterministic seeded variation',()=>{
+ const program={seed:7,ops:[{repeat:{count:4,step:{x:12,y:0},ops:[{type:'circle',x:{random:[0,1]},y:20,r:2,fill:'#fff'}]}}]}
+ const first=expandProgram(program)
+ assert.deepEqual(first,expandProgram(program));assert.equal(first.length,4);assert.ok(first[1].x>=12&&first[1].x<13)
+ assert.throws(()=>expandProgram({ops:[{repeat:{count:501,ops:[]}}]}),/repeat/)
+ assert.throws(()=>expandProgram({ops:[{type:'circle',x:1,y:1,r:-1}]}),/尺寸/)
+ assert.throws(()=>expandProgram({ops:[{type:'circle',x:{run:'globalThis'},y:1,r:1}]}),/绘画值/)
+})
+
+test('program expansion limits aggregate repeated path payload before mutation',()=>{
+ const longPath='M0 0L1 1'.padEnd(12000,' ')
+ assert.throws(()=>expandProgram({ops:[{repeat:{count:300,ops:[{type:'path',d:longPath,fill:'#fff'}]}}]}),/计算量/)
+ const bounded=expandProgram({ops:[{repeat:{count:500,ops:[{type:'circle',x:1,y:1,r:1}]}}]})
+ assert.equal(bounded.length,500);assert.ok(bounded.expandedWork<=3_000_000)
+})
 
 import { posix } from 'node:path'
 import { readDrawing, writeDrawing } from './files.mjs'
@@ -254,4 +296,12 @@ test('directories are never read or overwritten even with a matching version', a
   await assert.rejects(w.save(drawing(path), version))
   await assert.rejects(w.save(drawing(path)))
   assert.equal(w.writes.length, 1)
+})
+
+test('嵌套空循环和重复文字受累计预算约束',()=>{
+ const repeat=(count,...ops)=>({repeat:{count,ops}})
+ assert.throws(()=>expandProgram({ops:[repeat(500,repeat(500))]}),{code:'PROGRAM_LIMIT'})
+ const label={type:'text',x:1,y:1,text:'字'.repeat(10000)}
+ assert.equal(expandProgram({ops:[repeat(20,label)]}).length,20)
+ assert.throws(()=>expandProgram({ops:[repeat(21,label)]}),{code:'PROGRAM_LIMIT'})
 })

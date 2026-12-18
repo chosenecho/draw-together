@@ -32,6 +32,8 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
 test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  let tool,route,start,view
  apply({systemPrompt:{section(){},context(c){view=c}},on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
+ assert.match(tool.description,/独立的 drawing_canvas 工具调用/)
+ assert.ok(tool.parameters.offset&&tool.parameters.limit)
  const server=createServer((req,res)=>route.handler(req,res))
  const controller=new AbortController()
  t.after(()=>{controller.abort();server.closeAllConnections();server.close()})

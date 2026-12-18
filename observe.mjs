@@ -10,7 +10,8 @@ function measure(doc){
   host.attachShadow({mode:'closed'}).append(svg)
   document.body.append(host)
   try{
-    const bounds=Array.from(svg.children,(el,i)=>{
+    const elements=Array.from(svg.children).filter(el=>el.localName!=='defs')
+    const bounds=elements.map((el,i)=>{
       const o=doc.objects[i],b=el.getBBox(),pad=o.stroke==='none'?0:o.strokeWidth/2
       const x=b.x+(o.tx??0),y=b.y+(o.ty??0)
       const left=Math.floor(x-pad),top=Math.floor(y-pad)
@@ -72,6 +73,12 @@ function mark(ctx,items,[x,y,w,h]){
   }
 }
 
+export function paginate(items,offset=0,limit=120){
+  if(!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>500)throw Error('分页参数无效')
+  const objects=items.slice(offset,offset+limit),nextOffset=offset+objects.length
+  return {objects,total:items.length,offset,truncated:nextOffset<items.length,nextOffset}
+}
+
 async function render(cache,region,labels,items){
   const key=JSON.stringify([region,labels?items.map(o=>o.label):null])
   if(cache.key===key)return cache.image
@@ -115,6 +122,7 @@ export async function observeDrawing(doc,args){
     items.push({...info,label:i+1,bounds})
   })
   const recent=items.filter(o=>batch&&o.strokeBatch===batch)
+  const page=paginate(items,args.offset??0,args.limit??120)
   const image=await render(cached,region,args.labels,items)
-  return {...image,region,document:{width,height,objects:items},recentPen:recent.map(o=>o.label),candidates:candidates(recent)}
+  return {...image,region,...page,document:{width,height,objects:page.objects},recentPen:recent.map(o=>o.label),candidates:candidates(recent)}
 }

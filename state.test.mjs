@@ -154,6 +154,47 @@ test('批量绘画整批提交、一步撤销，手动修改后拒绝旧请求',
   assert.equal(m.doc.objects.length,0)
 })
 
+test('程序绘画逐步提交且整体撤销',async()=>{
+ const {m}=setup(),program={seed:4,ops:[{repeat:{count:3,step:{x:20,y:0},ops:[{type:'circle',x:10,y:10,r:4,stroke:'none',fill:'#2463eb'}]}}]}
+ const result=await m.run({turn:m.snapshot(),args:{action:'script',program}})
+ assert.equal(result.success,true);assert.equal(m.doc.objects.length,3);assert.equal(m.s.aiStatus,'done')
+ assert.equal(m.undo(),true);assert.equal(m.doc.objects.length,0)
+})
+
+test('停止程序绘画保留已完成部分并解除编辑锁',async()=>{
+ const {m}=setup(),program={seed:2,ops:[{repeat:{count:30,step:{x:8,y:0},ops:[{type:'circle',x:10,y:10,r:2,stroke:'none',fill:'#2463eb'}]}}]}
+ const pending=m.run({turn:m.snapshot(),args:{action:'script',program}})
+ setTimeout(()=>m.control('stop'),15)
+ const result=await pending
+ assert.equal(result.success,true);assert.equal(result.stopped,true);assert.ok(m.doc.objects.length>0&&m.doc.objects.length<30);assert.notEqual(m.s.aiStatus,'busy')
+ m.undo();assert.equal(m.doc.objects.length,0)
+})
+
+test('绘画期间文档写入保存撤销均受锁保护，停止后归还编辑权',async()=>{
+ const {m}=setup(),program={ops:[{repeat:{count:30,step:{x:8,y:0},ops:[{type:'circle',x:10,y:10,r:2,stroke:'none',fill:'#2463eb'}]}}]}
+ const task=m.run({turn:m.snapshot(),args:{action:'script',program}}),count=m.doc.objects.length,before=m.doc
+ assert.ok(count>0);assert.throws(()=>m.commit({...m.doc,objects:[...m.doc.objects,{...circle,id:'manual'}]}),/AI 正在绘画/)
+ assert.equal(await m.save().catch(e=>e.message),'AI 正在绘画，请等待任务结束或停止后再保存')
+ assert.equal(m.undo(),false);assert.equal(m.doc,before)
+ m.control('stop');const result=await task;assert.equal(result.stopped,true);assert.ok(m.doc.objects.length>0);assert.notEqual(m.s.aiStatus,'busy')
+})
+
+test('视图关闭或文档修订改变后程序绘画停止追加对象',async()=>{
+ const {m}=setup(),program={ops:[{repeat:{count:24,step:{x:8,y:0},ops:[{type:'circle',x:10,y:10,r:2,stroke:'none',fill:'#2463eb'}]}}]}
+ m.visibility(true)
+ const task=m.run({turn:m.snapshot(),args:{action:'script',program}})
+ const count=m.doc.objects.length
+ m.visibility(false)
+ const result=await task
+ assert.equal(result.success,true);assert.equal(result.stopped,true);assert.equal(m.doc.objects.length,count);assert.notEqual(m.s.aiStatus,'busy')
+})
+
+test('AI 打开作品持有写入锁但可完成内部切换',async()=>{
+ const {m}=setup();await add(m);await m.save('drawings/source.svg');const path=m.s.path
+ const result=await m.run({turn:m.snapshot(),args:{action:'open',path}})
+ assert.equal(result.success,true);assert.equal(m.s.path,path);assert.equal(m.s.aiWriteLock,false);assert.equal(m.s.aiStatus,'done')
+})
+
 test('多笔改绘保留未选图层，缺笔不提交，撤销恢复原顺序',async()=>{
   const {m}=setup()
   const stroke=id=>({id,type:'path',stroke:'#111827',fill:'none',strokeWidth:4,d:'M10 10L90 30'})
@@ -170,4 +211,26 @@ test('多笔改绘保留未选图层，缺笔不提交，撤销恢复原顺序',
   m.undo();assert.deepEqual(m.doc.objects,before.objects)
   m.redo();assert.deepEqual(m.doc.objects,[a,b,c])
   await m.save()
+})
+
+test('程序末尾的非法属性在第一笔之前拒绝',async()=>{
+ const {m}=setup(),before=m.doc
+ const result=await m.run({turn:m.snapshot(),args:{action:'script',program:{ops:[circle,{...circle,bad:true}]}}})
+ assert.match(result.error,/不支持属性/);assert.equal(m.doc,before);assert.equal(m.s.aiWriteLock,false)
+})
+
+test('暂停中切换速度和跳过，一次撤销仅回退程序',async()=>{
+ const {m}=setup();await add(m);const before=m.doc
+ const task=m.run({turn:m.snapshot(),args:{action:'script',program:{ops:[circle,circle,circle]}}})
+ m.control('pause');m.setSpeed(4);assert.equal(m.s.aiSpeed,4)
+ await new Promise(resolve=>setTimeout(resolve,80));assert.equal(m.doc.objects.length,2)
+ m.control('pause');m.control('skip');assert.equal((await task).changedIds.length,3)
+ assert.equal(m.s.aiWriteLock,false);m.undo();assert.deepEqual(m.doc.objects,before.objects)
+})
+
+test('任务过期后停止追加并允许撤销已完成的部分',async()=>{
+ const {m}=setup();let checks=0
+ const result=await m.run({turn:m.snapshot(),args:{action:'script',program:{ops:[circle,circle,circle]}}},()=>true,async()=>{if(++checks===2)throw Error('任务已过期')})
+ assert.match(result.error,/过期/);assert.equal(m.doc.objects.length,1);assert.equal(m.s.aiWriteLock,false)
+ assert.ok(m.s.dirty);m.undo();assert.equal(m.doc.objects.length,0)
 })

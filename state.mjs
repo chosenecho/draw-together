@@ -1,5 +1,6 @@
 import {observeDrawing} from './observe.mjs'
 import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
+import {expandProgram} from './program.mjs'
 
 const token=()=>crypto.randomUUID()
 
@@ -16,7 +17,15 @@ export async function deliverDrawingJob(call,id,execute){
   }
   if(!(await send('claim',owner)).claimed)return
   let result
-  try{result=await execute()}catch(e){result={error:e.message}}
+  async function verify(){
+    let timer
+    try{
+      const reply=await Promise.race([call('claim',owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2000)})])
+      if(reply?.claimed)return
+    }catch{}finally{clearTimeout(timer)}
+    throw Object.assign(Error('任务已取消或连接超时，执行结果尚未确认，请核对画布'),{code:'UNKNOWN_RESULT'})
+  }
+  try{result=await execute(verify)}catch(e){result={error:e.message}}
   await send('ack',{...owner,result})
 }
 const filename=path=>path.split(/[\\/]/).pop()
@@ -64,7 +73,7 @@ function makeObject({groupId:ignored,...props},groupId){
 function checkFields(values,type,creating){
   const fields={circle:['x','y','r'],rect:['x','y','width','height','rx'],line:['x','y','x2','y2'],path:['d'],text:['x','y','text','fontSize']}
   if(!Object.hasOwn(fields,type))throw Error('图形类型无效')
-  const allowed=[...fields[type],'stroke','fill','strokeWidth','tx','ty']
+  const allowed=[...fields[type],'stroke','fill','strokeWidth','opacity','gradient','tx','ty']
   if(creating)allowed.push('type')
   for(const key of Object.keys(values))if(!allowed.includes(key))throw Error('不支持属性 '+key)
 }
@@ -72,7 +81,7 @@ function patch(o,{id,groupId,...changes}){return {...o,...changes}}
 
 export function createDrawingModel(sid){
   let doc=createDocument(), history=[doc], cursor=0, io=Promise.resolve(), timer, generation=token(), restored=false
-  let s={path:'',displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,tool:'pen',size:6,
+  let s={path:'',displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,tool:'pen',size:6,aiWriteLock:false,aiOperation:'',
     status:'',zoom:1,color:'#2463eb',selected:[],recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
   const listeners=new Set()
   function set(values){s={...s,...values,canUndo:cursor>0,canRedo:cursor+1<history.length};listeners.forEach(f=>f())}
@@ -108,6 +117,7 @@ export function createDrawingModel(sid){
   }
   function autosave(){
     clearTimeout(timer)
+    if(s.aiStatus==='busy')return
     if(restored||!s.dirty)return
     timer=setTimeout(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},700)
   }
@@ -123,7 +133,8 @@ export function createDrawingModel(sid){
     set({dirty:true,revision:doc.version,status:'未保存',selected,changedIds:[]})
     stash();autosave()
   }
-  function commit(next,selected=[],source='user'){
+  function commit(next,selected=[],source='user',mergeHistory=false){
+    if(s.aiWriteLock&&source!=='ai')throw Error('AI 正在绘画，请等待任务结束或停止后再编辑')
     const prior=new Map(doc.objects.map(o=>[o.id,o]))
     const now=Date.now(),last=doc.lastStroke
     const batch=source==='pen'&&last&&now>=last.time&&now-last.time<30000?last.batch:s.revision+1
@@ -136,14 +147,12 @@ export function createDrawingModel(sid){
       return {...o,origin,strokeBatch,editedBy:actor,order:prev?prev.order:s.revision+1}
     })}
     validateDocument(next)
-    history=history.slice(0,cursor+1)
-    history.push(next)
-    if(history.length>51)history.shift()
-    cursor=history.length-1
+    if(mergeHistory&&cursor===history.length-1)history[cursor]=next
+    else{history=history.slice(0,cursor+1);history.push(next);if(history.length>51)history.shift();cursor=history.length-1}
     change(next,selected)
   }
-  function undo(){if(s.canUndo)change(history[--cursor])}
-  function redo(){if(s.canRedo)change(history[++cursor])}
+  function undo(internal=false){if(s.aiWriteLock&&!internal)return false;if(s.canUndo)change(history[--cursor]);return true}
+  function redo(internal=false){if(s.aiWriteLock&&!internal)return false;if(s.canRedo)change(history[++cursor]);return true}
   function selectionIds(id,individual=false){
     const target=doc.objects.find(o=>o.id===id)
     if(!target)return []
@@ -171,6 +180,7 @@ export function createDrawingModel(sid){
   }
   function serial(work){const next=io.then(work,work);io=next.catch(()=>{});return next}
   async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false){
+    if(s.aiWriteLock)throw Error('AI 正在绘画，请等待任务结束或停止后再保存')
     path=path?.trim()||s.path||'drawings/'+s.displayName
     if(!keepDirectory&&path!==s.path&&!path.includes('/')&&!path.includes(String.fromCharCode(92)))path='drawings/'+path
     if(!path.toLowerCase().endsWith('.svg'))path+='.svg'
@@ -216,20 +226,22 @@ export function createDrawingModel(sid){
     else stash()
   }
   async function newDocument(){
+    if(s.aiWriteLock){set({status:'请先停止 AI 绘画，再新建画布'});return false}
     if(s.busy){set({status:'请等待文件操作完成后再新建'});return false}
     const before=doc
     if(s.dirty&&!await (api.confirmDiscard||globalThis.confirm)('当前修改尚未保存，确定放弃修改并新建画布吗？'))return false
-    if(doc!==before){set({status:'作品已变化，请重新操作'});return false}
+    if(s.aiWriteLock||doc!==before){set({status:'作品已变化，请重新操作'});return false}
     reset(createDocument())
     void view().catch(()=>{})
     return true
   }
-  async function open(path,active=()=>true){
+  async function open(path,active=()=>true,internal=false){
+    if(s.aiWriteLock&&!internal)throw Error('AI 正在绘画，请先停止任务再打开其他作品')
     path=path?.trim()
     if(!path)throw Error('请输入工作区中的 SVG 文件路径')
     const requestGeneration=generation,before=doc,requestPath=s.path
     return serial(async()=>{
-      const current=()=>active()&&doc===before&&generation===requestGeneration&&requestPath===s.path
+      const current=()=>active()&&(internal||!s.aiWriteLock)&&doc===before&&generation===requestGeneration&&requestPath===s.path
       if(!current())throw Error('作品已切换，请重新打开')
       if(s.dirty&&!await (api.confirmDiscard||globalThis.confirm)('当前修改尚未保存，仍要打开其他作品吗？'))return false
       if(!current())throw Error('作品已变化，请重新打开')
@@ -251,7 +263,7 @@ export function createDrawingModel(sid){
   }
   function snapshot(){return {generation,revision:s.revision,visible:s.visible,target:s.path||'drawings/'+s.displayName}}
   async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot()})}
-  function edit(a){
+  function edit(a,mergeHistory=false){
     const targets=a.action==='replace'?(a.ids??[a.id]):[a.id]
     const ids=new Set(targets)
     let objects=[...doc.objects]
@@ -296,15 +308,15 @@ export function createDrawingModel(sid){
         break
       default:throw Error('未知绘画操作')
     }
-    commit({...doc,objects},[],'ai')
+    commit({...doc,objects},[],'ai',mergeHistory)
     return {changedIds}
   }
-  async function execute(a,ctx,active){
+  async function execute(a,ctx,active,verify){
     if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||(ctx.visible!==undefined&&ctx.visible!==s.visible)||
        (ctx.generation!==undefined&&ctx.generation!==generation)||(ctx.revision!==undefined&&ctx.revision!==s.revision))
       throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
     if(a.action==='open'){
-      if(!await open(a.path,active))throw Error('打开已取消')
+      if(!await open(a.path,active,true))throw Error('打开已取消')
       visibility(true)
       return {path:s.path}
     }
@@ -330,29 +342,59 @@ export function createDrawingModel(sid){
     if(a.action==='undo'||a.action==='redo'){
       if(a.action==='undo'?!s.canUndo:!s.canRedo)throw Error('没有可撤销或重做的操作')
       const previous=doc.objects
-      if(a.action==='undo')undo();else redo()
+      if(a.action==='undo')undo(true);else redo(true)
       const changedIds=doc.objects.filter((o,i)=>o!==previous[i]).map(o=>o.id)
       return {document:doc,changedIds}
+    }
+    if(a.action==='script'){
+      const objects=expandProgram(a.program),changedIds=[]
+      for(const o of objects)checkFields(o,o.type,true)
+      try{validateDocument({...doc,objects:[...doc.objects,...objects.map((o,i)=>({...o,id:'preflight-'+i,stroke:o.stroke??'none',fill:o.fill??'#222222',strokeWidth:o.strokeWidth??1}))]})}catch(e){throw Error('绘画未开始，当前画布无法容纳本次结果：'+e.message)}
+      let at=0,started=false,stopped=false,expectedRevision=s.revision,expectedGeneration=generation,expectedPath=s.path
+      const size=objects.length>1000?25:objects.length>300?8:1
+      while(at<objects.length){
+        if(!active())throw Error('会话已切换，绘画已停止')
+        if(generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision){stopped=true;break}
+        if(verify&&s.aiControl!=='stop')await verify()
+        if(s.aiControl==='pause'&&active()){await new Promise(resolve=>setTimeout(resolve,100));continue}
+        if(!active()||s.aiControl==='stop'||generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision){stopped=true;break}
+        if(s.aiControl==='skip')at=objects.length
+        else at=Math.min(objects.length,at+size)
+        const end=at,from=changedIds.length
+        const result=edit({action:'draw',objects:objects.slice(from,end)},started)
+        started=true;changedIds.push(...result.changedIds);expectedRevision=s.revision
+        const last=objects[Math.max(from,end-1)],nums=last.type==='path'?(last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number)??[]):[]
+        const cursor=last.type==='rect'?{x:last.x+last.width/2,y:last.y+last.height/2}:last.type==='line'?{x:last.x2,y:last.y2}:last.type==='path'&&nums.length>1?{x:nums.at(-2),y:nums.at(-1)}:{x:last.x??0,y:last.y??0}
+        set({aiNotice:s.aiControl==='skip'?'已跳过绘制动画':'正在绘画 '+end+' / '+objects.length,aiProgress:end/objects.length,aiCursor:cursor})
+        if(at<objects.length)await new Promise(resolve=>setTimeout(resolve,Math.max(8,45/(s.aiSpeed||1))))
+      }
+      set({aiControl:'',aiProgress:at/objects.length,aiCursor:null})
+      return {changedIds,stopped}
     }
     const result=edit(a)
     if(a.action==='draw')visibility(true)
     return result
   }
-  async function run(job,active=()=>true){
-    if(s.aiStatus==='busy')return {error:'画布正在处理另一项操作'}
-    set({aiStatus:'busy',aiNotice:'AI 正在处理画布操作',changedIds:[]})
+  async function run(job,active=()=>true,verify){
+    if(s.aiWriteLock||s.aiStatus==='busy')return {error:'画布正在处理另一项操作'}
+    if(s.busy&&s.status==='正在打开…')return {error:'画布正在打开作品，请稍后重试'}
+    clearTimeout(timer)
+    const aiWriteLock=['draw','script','update','remove','duplicate','reorder','replace','undo','redo','open'].includes(job.args.action)
+    set({aiStatus:'busy',aiWriteLock,aiOperation:job.args.action,aiNotice:job.args.action==='script'?'AI 正在准备绘画':'AI 正在处理画布操作',changedIds:[],aiControl:'',aiSpeed:1,aiProgress:0})
     try{
       if(!['state','read'].includes(job.args.action)&&(!job.turn?.generation||!Number.isSafeInteger(job.turn.revision)))throw Error('缺少画布状态')
-      const data=await execute(job.args,job.turn??{},active)
+      const data=await execute(job.args,job.turn??{},active,verify)
       const changedIds=data.changedIds??[]
-      set({aiStatus:'done',aiNotice:changedIds.length?'AI 已处理 '+changedIds.length+' 个对象':'AI 操作已完成',changedIds})
+      set({aiStatus:'done',aiWriteLock:false,aiOperation:'',aiNotice:data.stopped?'绘画已停止，已完成部分已保留':changedIds.length?'AI 已处理 '+changedIds.length+' 个对象':'AI 操作已完成',changedIds,aiControl:'',aiCursor:null})
+      autosave()
       return {success:true,snapshot:snapshot(),...data}
     }catch(e){
-      set({aiStatus:'error',aiNotice:e.message,changedIds:[]})
+      set({aiStatus:'error',aiWriteLock:false,aiOperation:'',aiNotice:e.message,changedIds:[],aiControl:'',aiCursor:null})
+      autosave()
       return {error:e.message,code:e.code}
     }
   }
-  const api={get doc(){return doc},get s(){return s},set,sub,call,commit,undo,redo,save,rename,newDocument,open,view,snapshot,run,visibility,
+  const api={get doc(){return doc},get s(){return s},set,sub,call,commit:(next,selected,source)=>commit(next,selected,source==='pen'?'pen':'user'),undo:()=>undo(),redo:()=>redo(),save,rename,newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,control:(action)=>{if(s.aiOperation!=='script'||s.aiControl==='stop')return;if(action==='pause')set({aiControl:s.aiControl==='pause'?'run':'pause',aiNotice:s.aiControl==='pause'?'继续绘画':'绘画已暂停'});else if(['skip','stop'].includes(action))set({aiControl:action,aiNotice:action==='skip'?'正在完成剩余绘画':'正在停止绘画'})},setSpeed:speed=>{if(s.aiOperation==='script'&&[1,2,4].includes(speed))set({aiSpeed:speed})},
     selectionIds,select,transformSelection}
   return api
 }

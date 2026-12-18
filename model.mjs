@@ -15,13 +15,26 @@ export function validateDocument(doc){
   if(['r','width','height','rx','fontSize'].some(k=>o[k]!==undefined&&(!Number.isFinite(o[k])||o[k]<0||o[k]>10000)))throw Error('对象尺寸无效')
   for(const k of ['x','y','width','height','r','x2','y2','tx','ty'])if(o[k]!==undefined&&(!Number.isFinite(o[k])||Math.abs(o[k])>1e6))throw Error('对象坐标无效')
   if(typeof o.stroke!=='string'||typeof o.fill!=='string'||!Number.isFinite(o.strokeWidth)||o.strokeWidth<0||o.strokeWidth>100)throw Error('对象样式无效')
+  if(o.opacity!==undefined&&(!Number.isFinite(o.opacity)||o.opacity<0||o.opacity>1))throw Error('对象透明度无效')
+  if(o.gradient!==undefined){
+   const g=o.gradient
+   if(!g||typeof g!=='object'||o.fill!=='none'||!['linear','radial'].includes(g.type)||!Array.isArray(g.stops)||g.stops.length<2||g.stops.length>16)throw Error('渐变无效')
+   const coords=g.type==='linear'?['x1','y1','x2','y2']:['cx','cy','r']
+   if(coords.some(k=>g[k]!==undefined&&(!Number.isFinite(g[k])||g[k]<0||g[k]>1)))throw Error('渐变坐标无效')
+   let prior=-1
+   for(const stop of g.stops){if(!stop||!Number.isFinite(stop.offset)||stop.offset<prior||stop.offset<0||stop.offset>1||typeof stop.color!=='string'||!/^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(stop.color))throw Error('渐变色标无效');prior=stop.offset}
+  }
   if(o.type==='path'&&(typeof o.d!=='string'||o.d.length>50000||!/^\s*[Mm]\s*[+\-.\d]/.test(o.d)||/[\v\f]/.test(o.d)||!/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(o.d)))throw Error('自由线条无效')
   if(o.type==='text'&&(typeof o.text!=='string'||o.text.length>10000||/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(o.text)))throw Error('文字对象无效')
  }
  return doc
 }
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-export function toSVG(doc){validateDocument(doc);return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+doc.width+' '+doc.height+'" width="'+doc.width+'" height="'+doc.height+'">'+doc.objects.map(o=>{const a='transform="translate('+ (o.tx??0)+' '+(o.ty??0)+')" fill="'+esc(o.fill)+'" stroke="'+esc(o.stroke)+'" stroke-width="'+o.strokeWidth+'" stroke-linecap="round" stroke-linejoin="round"';if(o.type==='circle')return '<circle id="'+esc(o.id)+'" cx="'+o.x+'" cy="'+o.y+'" r="'+o.r+'" '+a+'/>';if(o.type==='rect')return '<rect id="'+esc(o.id)+'" x="'+o.x+'" y="'+o.y+'" width="'+o.width+'" height="'+o.height+'" rx="'+(o.rx??0)+'" '+a+'/>';if(o.type==='line')return '<line id="'+esc(o.id)+'" x1="'+o.x+'" y1="'+o.y+'" x2="'+o.x2+'" y2="'+o.y2+'" '+a+'/>';if(o.type==='path')return '<path id="'+esc(o.id)+'" d="'+esc(o.d)+'" '+a+'/>';return '<text id="'+esc(o.id)+'" x="'+o.x+'" y="'+o.y+'" font-size="'+(o.fontSize??28)+'" font-family="sans-serif" '+a+'>'+esc(o.text)+'</text>'}).join('')+'</svg>'}
+export function toSVG(doc){
+ validateDocument(doc)
+ const defs=doc.objects.filter(o=>o.gradient).map(o=>{const g=o.gradient,coords=g.type==='linear'?' x1="'+(g.x1??0)+'" y1="'+(g.y1??0)+'" x2="'+(g.x2??1)+'" y2="'+(g.y2??0)+'"':' cx="'+(g.cx??.5)+'" cy="'+(g.cy??.5)+'" r="'+(g.r??.5)+'"';return '<'+(g.type==='linear'?'linearGradient':'radialGradient')+' id="dsh-gradient-'+esc(o.id)+'" gradientUnits="objectBoundingBox"'+coords+'>'+g.stops.map(s=>'<stop offset="'+s.offset+'" stop-color="'+esc(s.color)+'"/>').join('')+'</'+(g.type==='linear'?'linearGradient':'radialGradient')+'>'}).join('')
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+doc.width+' '+doc.height+'" width="'+doc.width+'" height="'+doc.height+'">'+(defs?'<defs>'+defs+'</defs>':'')+doc.objects.map(o=>{const fill=o.gradient?'url(#dsh-gradient-'+esc(o.id)+')':esc(o.fill),a='transform="translate('+ (o.tx??0)+' '+(o.ty??0)+')" fill="'+fill+'" stroke="'+esc(o.stroke)+'" stroke-width="'+o.strokeWidth+'"'+(o.opacity===undefined?'':' opacity="'+o.opacity+'"')+' stroke-linecap="round" stroke-linejoin="round"';if(o.type==='circle')return '<circle id="'+esc(o.id)+'" cx="'+o.x+'" cy="'+o.y+'" r="'+o.r+'" '+a+'/>';if(o.type==='rect')return '<rect id="'+esc(o.id)+'" x="'+o.x+'" y="'+o.y+'" width="'+o.width+'" height="'+o.height+'" rx="'+(o.rx??0)+'" '+a+'/>';if(o.type==='line')return '<line id="'+esc(o.id)+'" x1="'+o.x+'" y1="'+o.y+'" x2="'+o.x2+'" y2="'+o.y2+'" '+a+'/>';if(o.type==='path')return '<path id="'+esc(o.id)+'" d="'+esc(o.d)+'" '+a+'/>';return '<text id="'+esc(o.id)+'" x="'+o.x+'" y="'+o.y+'" font-size="'+(o.fontSize??28)+'" font-family="sans-serif" '+a+'>'+esc(o.text)+'</text>'}).join('')+'</svg>'
+}
 
 // Only accept the flat, editable SVG subset. Never drop unsupported transforms or nested content.
 const numeric=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
@@ -41,7 +54,7 @@ function offset(value){
 const attrs={svg:'xmlns width height viewBox',circle:'cx cy r',rect:'x y width height rx',line:'x1 y1 x2 y2',path:'d',text:'x y font-size font-family'}
 function parseAttrs(type,source){
  const allowed=attrs[type].split(' ')
- if(type!=='svg')allowed.push('id','transform','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin')
+ if(type!=='svg')allowed.push('id','transform','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','opacity')
  const out=Object.create(null),re=/\s+([\w-]+)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/y
  let at=0
  while(at<source.length){
@@ -50,7 +63,7 @@ function parseAttrs(type,source){
   if(!m){if(!source.slice(at).trim())break;throw Error('SVG 属性格式错误')}
   if(!allowed.includes(m[1])||m[1] in out)throw Error('SVG 属性重复或不受支持')
   const value=m[2]??m[3]
-  if(/url\s*\(|&/i.test(value))throw Error('SVG 属性值无效')
+  if((/url\s*\(|&/i.test(value))&&!(m[1]==='fill'&&/^url\(#dsh-gradient-[\w-]+\)$/.test(value)))throw Error('SVG 属性值无效')
   out[m[1]]=value
   at=re.lastIndex
  }
@@ -71,7 +84,20 @@ export function fromSVG(xml){
  doc.width=a.width===undefined?vb?.[2]??doc.width:number(a.width)
  doc.height=a.height===undefined?vb?.[3]??doc.height:number(a.height)
  if(vb&&(vb.length!==4||vb[0]!==0||vb[1]!==0||vb[2]!==doc.width||vb[3]!==doc.height))throw Error('不支持此 SVG 视口')
- const body=root[2],tag=/\s*<(circle|rect|line|path|text)\b([^<>]*?)(?:\/>|>([^<]*)<\/\1\s*>)/y
+ let body=root[2];const gradients=new Map(),defs=/^\s*<defs>([\s\S]*?)<\/defs>/.exec(body)
+ if(defs){let cursor=0,match;const re=/<(linearGradient|radialGradient)\b([^<>]*)>([\s\S]*?)<\/\1>/g
+  while((match=re.exec(defs[1]))){if(defs[1].slice(cursor,match.index).trim())throw Error('SVG 渐变定义无效');cursor=match.index+match[0].length
+   const type=match[1]==='linearGradient'?'linear':'radial',a=Object.create(null),ar=/\s+([\w-]+)="([^"<>]*)"/g;let am
+   while((am=ar.exec(match[2]))){if(am[1] in a)throw Error('SVG 渐变属性重复');a[am[1]]=am[2]}
+   const id=/^dsh-gradient-([\w-]{1,100})$/.exec(a.id??'');if(!id||a.gradientUnits!=='objectBoundingBox')throw Error('SVG 渐变标识无效')
+   const g={type},coords=type==='linear'?['x1','y1','x2','y2']:['cx','cy','r'];for(const k of coords)if(a[k]!==undefined)g[k]=number(a[k])
+   const stops=[],sr=/<stop\s+offset="([^"]+)"\s+stop-color="(#[a-fA-F0-9]{3}(?:[a-fA-F0-9]{3})?)"\s*\/>/g;let sm,stopCursor=0
+   while((sm=sr.exec(match[3]))){if(match[3].slice(stopCursor,sm.index).trim())throw Error('SVG 渐变色标无效');stopCursor=sr.lastIndex;stops.push({offset:number(sm[1]),color:sm[2]})}
+   if(match[3].slice(stopCursor).trim()||gradients.has(id[1]))throw Error('SVG 渐变内容无效');g.stops=stops;gradients.set(id[1],g)
+  }
+  if(defs[1].slice(cursor).trim())throw Error('SVG 渐变定义无效');body=body.slice(defs[0].length)
+ }
+ const tag=/\s*<(circle|rect|line|path|text)\b([^<>]*?)(?:\/>|>([^<]*)<\/\1\s*>)/y
  let at=0
  while(at<body.length){
   tag.lastIndex=at
@@ -82,6 +108,8 @@ export function fromSVG(xml){
   if(type!=='text'&&m[3]?.trim())throw Error('图形内容无效')
   const [tx,ty]=offset(v.transform)
   const o={type,tx,ty,id:v.id??'import-'+(doc.objects.length+1),stroke:v.stroke??'#222222',fill:v.fill??(type==='text'?'#222222':'none'),strokeWidth:n('stroke-width','3')}
+  if(v.fill?.startsWith('url(#dsh-gradient-')){const key=v.fill.slice(5,-1).replace(/^dsh-gradient-/,'');if(!gradients.has(key))throw Error('SVG 渐变引用无效');o.fill='none';o.gradient=gradients.get(key)}
+  if(v.opacity!==undefined)o.opacity=n('opacity')
   if(type==='circle')Object.assign(o,{x:n('cx'),y:n('cy'),r:n('r')})
   if(type==='rect')Object.assign(o,{x:n('x'),y:n('y'),width:n('width'),height:n('height'),rx:n('rx')})
   if(type==='line')Object.assign(o,{x:n('x1'),y:n('y1'),x2:n('x2'),y2:n('y2')})

@@ -26,26 +26,33 @@
 - “把这棵树放大，位置保持不变。”
 - “把圆改成西瓜，然后让我接着调整。”
 
+升级后请完整重启 Harness。通信中断时只做有限重试，持续断线仍可能超时。
+
 ## 主要能力
 
 - 从 Harness 侧栏或对话打开绘画工作区。
-- 在画布上创建和编辑图形。
+- 在画布上创建和编辑图形，可一次提交多项绘图操作。画布已变化或操作失败时停止本轮。
+- AI 可用受限绘画程序批量生成基础图形、重复图案和确定性随机细节，并逐步呈现绘制过程。
+- 支持透明度、线性/径向渐变、暂停、变速、跳过和停止；AI 绘画可作为一次操作撤销。
+- 复杂画布观察结果分页返回，超出部分可继续读取。
 - AI 修改后可直接接手继续编辑。
+
+程序绘画只接受 drawing_canvas 的 script JSON 指令，不执行任意 JavaScript。支持基础图形、repeat 和 { "random": [最小值, 最大值] } 数值。生成上限为 5000 个对象。
+
+产品交互与行为基线见 [docs/product-design.md](docs/product-design.md)。
+发现差距后的实现安排见 [docs/repair-plan.md](docs/repair-plan.md)。
 
 ## 兼容性与限制
 
-面向 Harness Web profile，Node.js 24+。离线测试和构建不代表真实模型审美质量或所有宿主交互均已验证。详见 acceptance.md。
+面向 Harness Web profile，Node.js 24+。离线测试和构建不代表真实模型审美质量或所有宿主交互均已验证。
 
-所有插件包声明 DeepSeek Harness >=0.3.0-rc.3 和 Node.js >=24。桌面端与所有 Harness 版本的兼容性不由此声明保证。
+运行环境要求见 [package.json](package.json) 的 `engines`。桌面端兼容性需单独验证。
 
-## 构建与测试
+## 开发与复验
 
-    npm test
-    npm run build
+在插件仓库运行 `npm test`。修改客户端后执行 `npm ci` 和 `npm run build`，同步提交 `bundle.js`。手动复验时，画一个圆，要求 AI 原地改成西瓜，再拖动、撤销并重开，检查各部分是否同步以及原稿能否恢复。
 
-验收记录说明了覆盖范围和模型验证边界。
-
-离线测试和构建用于检查工程行为，不能单独证明所有模型、宿主版本或设备上的表现。
+按[统一测试约定](https://github.com/ChosenEcho/try-together/blob/main/docs/testing.md)准备环境后，在同级 `try-together` 仓库运行 `python -B testkit/tt.py test drawing --level L2-L3`，复验[宿主场景](tests/scenarios/)。L3 使用剧本模型。
 
 ## 一起试试插件矩阵
 
@@ -55,14 +62,4 @@
 
 MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见仓库中的对应文件。
 
-## 0.1.2
-
-Fix Desktop HTTP requests after the Host validates the application origin and strips Origin and Sec-Fetch-Site. Preserve Host authentication, custom request headers, POST-only access and explicit origin checks. Added HTTP regression coverage. Offline tests passed. Full Desktop UI workflow remains unverified.
-
-## 0.1.3
-
-领取请求和回传结果时支持有限重试，避免重复执行操作。升级后请完整重启 Harness，以便前后端同时生效。持续断线仍可能超时。
-
-## 0.2.0
-
-支持一次提交多项绘图操作。画布已变化或操作失败时停止本轮。仅在通信中断时有限重发领取请求和回执，不重复绘制。升级后请完整重启 Harness。
+AI 绘画期间可以平移和缩放画布。停止或收起面板会保留已画完的部分，重新打开后可一次撤销。跳过会完成本次已校验的剩余图形。连接超时后请先核对画布，再决定是否重新绘制。
