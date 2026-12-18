@@ -1,0 +1,18 @@
+# 测试
+
+本仓库遵循 [Try Together 测试约定](https://github.com/ChosenEcho/try-together/blob/main/docs/testing.md)，包括分层、放行门槛、报告格式和测试规则。
+
+## 本地
+
+将 [try-together](https://github.com/ChosenEcho/try-together) 与本仓库并排检出。
+
+~~~powershell
+npm test                                          # L1 单元测试，唯一入口
+node ../try-together/testkit/check_plugin.mjs .   # L0 静态检查
+~~~
+
+修改 `client.js` 后，运行 `npm ci` 和 `npm run build`，一并提交 `bundle.js`。CI 会重新构建并比对。
+
+## 实际宿主和真实模型
+
+L2 至 L4 由 try-together 的 testkit 运行。`p01-acceptance.py` 和 `acceptance.py` 是迁移前的脚本，依赖 try-together 的目录结构，将改写为场景文件。
