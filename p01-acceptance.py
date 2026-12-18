@@ -1,4 +1,4 @@
-"""After deployment: python -B plugins/dsh-drawing/p01-acceptance.py
+"""After deployment: python -B p01-acceptance.py
 Real Harness UI only. Requires the existing pc-gpu tunnel. No chat submission.
 """
 import json
@@ -13,7 +13,7 @@ from uuid import uuid4
 from playwright.sync_api import expect, sync_playwright
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'try-together'))
 from scripts.dsh_lab import open as lab
 
 

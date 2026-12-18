@@ -15,4 +15,4 @@ node ../try-together/testkit/check_plugin.mjs .   # L0 静态检查
 
 ## 实际宿主和真实模型
 
-L2 至 L4 由 try-together 的 testkit 运行。`p01-acceptance.py` 和 `acceptance.py` 是迁移前的脚本，依赖 try-together 的目录结构，将改写为场景文件。
+场景见 [tests/scenarios](tests/scenarios/)。按测试约定完成首次安装后，在同级 try-together 目录运行 `python -B testkit/tt.py test drawing --level L2-L3`。

@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'try-together'))
 from scripts.dsh_lab import open as lab
 
 
