@@ -35,10 +35,10 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
 test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  let tool,route,start,view
  apply({systemPrompt:{section(){},context(c){view=c}},on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
- assert.match(tool.description,/独立的 drawing_canvas 工具调用/)
- assert.match(tool.description,/circle \{type,x,y,r\}/)
- assert.match(tool.description,/不能使用 SVG 属性 cx\/cy/)
- assert.match(tool.description,/默认在预算内一次返回指定范围的全部完整可编辑对象/)
+ assert.match(tool.description,/Call independently; never call inside cua_run_code/)
+ assert.match(tool.description,/circle\{x,y,r\}/)
+ assert.match(tool.description,/never SVG cx\/cy/)
+ assert.match(tool.description,/one call returns, within budget, all complete editable objects/)
  assert.ok(tool.parameters.offset&&tool.parameters.limit)
  const server=createServer((req,res)=>route.handler(req,res))
  const controller=new AbortController()
@@ -51,6 +51,7 @@ test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  const agent={session:{id:sessionId}},ctx={agent,signal:controller.signal}
  const snapshot={generation:'a',revision:2,visible:true}
  await send('view',{...snapshot,target:'bridge.svg'})
+ assert.match(view.text(agent),/^Latest visible canvas snapshot \(reference only; when needed, use drawing_canvas read to verify objects\)/)
  assert.match(view.text(agent),/bridge.svg/)
  assert.equal(view.text({session:{id:'other'}}),'')
  await send('view',{...snapshot,target:'bridge.svg',visible:false})
@@ -85,6 +86,24 @@ test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  assert.equal((await tool.execute({action:'replace',id:'',objects:[{}]},ctx)).error.code,'INVALID_TARGET_ID')
  assert.equal((await tool.execute({action:'undo'},ctx)).error.code,'TURN_STOPPED')
  assert.deepEqual(await send('poll'),{})
+})
+
+test('AI-facing drawing text stays compact and preserves the full tool contract',()=>{
+ let tool,section
+ apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x},include(){}},systemPrompt:{section:x=>{section=x},context(){}},webServer:{register(){}},workspaceFiles:{scopeOf:async()=>null}})
+ const description=tool.description
+ assert.ok(description.length<=1500,`drawing_canvas description is too long: ${description.length}`)
+ for(const action of tool.parameters.action.enum) assert.ok(description.includes(action),`missing action in description: ${action}`)
+ for(const term of [
+  'Call independently; never call inside cua_run_code',
+  'draw(objects)=add','replace(ids,objects)=replace','update(id,changes)','remove/duplicate(id)','reorder(id,to)','open/save(path)','undo/redo',
+  'region=[x,y,width,height]','labels=true adds labels','truncated:false','truncated/nextOffset','continue with offset','full=false=compact summary','full=true or ids=complete objects','limit=1–500 only shrinks pages','same safety budget',
+  'circle{x,y,r}','rect{x,y,width,height,rx?}','line{x,y,x2,y2}','path{d}','text{x,y,text,fontSize?}',
+  'stroke/fill=#RRGGBB|none','strokeWidth','opacity?(0–1)','gradient?','tx?/ty?','never type/id','never SVG cx/cy','unknown properties are rejected',
+  'seed and ops','repeat{count,step,ops}','random value','≤5000 objects','{type:"circle",x:240,y:180,r:80,fill:"#2563eb",stroke:"none"}',
+ ]) assert.ok(description.includes(term),`missing tool contract in description: ${term}`)
+ assert.ok(section.text.length<=270,`drawing guidance is too long: ${section.text.length}`)
+ for(const term of ['drawing_canvas','display/edit','discussing composition does not change the artwork','current work, objects and latest manual changes','requested scope','other views the user still uses']) assert.ok(section.text.includes(term),`missing drawing guidance: ${term}`)
 })
 
 test('ack failure stops after three attempts without replaying the edit',async()=>{
