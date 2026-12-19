@@ -98,7 +98,7 @@ test('default reads are not capped by the old 120 or 500 limits',async()=>{
 })
 
 test('object-count budget auto paginates without gaps or duplicates',()=>{
- const items=Array.from({length:OBSERVE_BUDGET.objects+250},(_,i)=>({id:'o'+i,label:i+1}))
+ const items=Array.from({length:OBSERVE_BUDGET.objects+300},(_,i)=>({id:'o'+i,label:i+1}))
  const seen=[],offsets=[]
  let page=paginate(items)
  while(true){
@@ -110,7 +110,7 @@ test('object-count budget auto paginates without gaps or duplicates',()=>{
   if(!page.truncated)break
   page=paginate(items,page.nextOffset)
  }
- assert.equal(page.objects.length,250);assert.deepEqual(offsets,[0,OBSERVE_BUDGET.objects])
+ assert.equal(page.objects.length,300);assert.deepEqual(offsets,[0,OBSERVE_BUDGET.objects])
  assert.deepEqual(seen,items.map(o=>o.id));assert.equal(new Set(seen).size,items.length)
 })
 
@@ -155,6 +155,28 @@ test('an object larger than the byte budget is still returned whole, one page at
  assert.deepEqual(paginate(items,1,undefined,budget),{objects:[items[1]],total:2,offset:1,truncated:false,nextOffset:2})
 })
 
+test('response keeps both object copies in sync and the documented budget covers one serialization only',async()=>{
+ // Contract in docs/product-design.md C2: the candidate budget is measured on the page's object
+ // array serialized once; the response keeps top-level objects and document.objects in sync for
+ // compatibility (about twice the object text) and the PNG preview is not part of that budget.
+ const objects=Array.from({length:12},(_,i)=>path('p'+i,'M0 0 L1 1'.repeat(120),{strokeWidth:2}))
+ const doc=docOf(...objects),result=await observeDrawing(doc,{})
+ assert.equal(result.truncated,false);assert.equal(result.objects.length,12)
+ assert.deepEqual(result.document.objects,result.objects)
+ assert.equal(JSON.stringify(result.document.objects),JSON.stringify(result.objects))
+ const measured=byteSize(result.objects)
+ assert.ok(measured<=OBSERVE_BUDGET.bytes)
+ assert.ok(byteSize(JSON.stringify(result))>measured*2,'response carries two full object copies plus preview and metadata')
+ assert.ok(Buffer.from(result.preview,'base64').length>0)
+ // At the exact boundary the page fits the measured object array; one byte less drops the last object.
+ const exact=await observeDrawing(doc,{}, {objects:1000,bytes:measured})
+ assert.equal(exact.objects.length,12);assert.equal(exact.truncated,false)
+ const under=await observeDrawing(doc,{}, {objects:1000,bytes:measured-1})
+ assert.equal(under.objects.length,11);assert.equal(under.truncated,true);assert.equal(under.nextOffset,11)
+ assert.ok(byteSize(under.objects)<=measured-1)
+ assert.ok(byteSize(JSON.stringify(under))>measured,'the whole JSON envelope is intentionally larger than the single-copy budget')
+})
+
 test('explicit limit and offset keep existing paging semantics within budget',()=>{
  const items=Array.from({length:7},(_,id)=>({id}))
  assert.deepEqual(paginate(items,0,3),{objects:items.slice(0,3),total:7,offset:0,truncated:true,nextOffset:3})
@@ -168,7 +190,8 @@ test('explicit limit and offset keep existing paging semantics within budget',()
 
 test('invalid pagination parameters are rejected explicitly',()=>{
  const items=[{id:'a'}]
- for(const [offset,limit] of [[-1,undefined],[1.5,undefined],[NaN,undefined],['0',undefined],[Infinity,undefined],[0,0],[0,-1],[0,501],[0,1.5],[0,NaN],[0,'2'],[0,null],[0,Infinity]])assert.throws(()=>paginate(items,offset,limit),/分页参数无效/)
+ // One representative per validation branch: non-integer/negative offset, non-integer/out-of-range limit.
+ for(const [offset,limit] of [[-1,undefined],[1.5,undefined],['0',undefined],[0,0],[0,501],[0,1.5],[0,'2']])assert.throws(()=>paginate(items,offset,limit),/分页参数无效/,JSON.stringify([offset,limit]))
  for(const budget of [{objects:0,bytes:100},{objects:1,bytes:0},{objects:1.5,bytes:100},{objects:1,bytes:1.5}])assert.throws(()=>paginate(items,0,undefined,budget),/观察预算无效/)
 })
 

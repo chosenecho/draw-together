@@ -387,7 +387,7 @@
 
   // state.mjs
   var token = () => crypto.randomUUID();
-  async function deliverDrawingJob(call, id, execute) {
+  async function deliverDrawingJob(call, id, execute, { wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), confirmTimeout = 2e3 } = {}) {
     const owner = { id, token: token() };
     async function send(action, data) {
       for (let attempt = 1; ; attempt++) {
@@ -395,7 +395,7 @@
           return await call(action, data);
         } catch (error) {
           if (attempt >= 3) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+          await wait(150 * attempt);
         }
       }
     }
@@ -405,7 +405,7 @@
       let timer;
       try {
         const reply = await Promise.race([call("claim", owner), new Promise((resolve) => {
-          timer = setTimeout(() => resolve(null), 2e3);
+          timer = setTimeout(() => resolve(null), confirmTimeout);
         })]);
         if (reply?.claimed) return;
       } catch {
@@ -473,7 +473,12 @@
   function patch(o, { id, groupId, ...changes }) {
     return { ...o, ...changes };
   }
-  function createDrawingModel(sid) {
+  function createDrawingModel(sid, {
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    schedule = (fn, ms) => setTimeout(fn, ms),
+    cancel = (id) => clearTimeout(id),
+    clock = () => Date.now()
+  } = {}) {
     let doc = createDocument(), history = [doc], cursor = 0, io = Promise.resolve(), timer, generation = token(), restored = false;
     let s = {
       path: "",
@@ -547,10 +552,10 @@
       stash();
     }
     function autosave() {
-      clearTimeout(timer);
+      cancel(timer);
       if (s.aiStatus === "busy") return;
       if (restored || !s.dirty) return;
-      timer = setTimeout(() => {
+      timer = schedule(() => {
         if (s.dirty) void save(void 0, false).catch(() => {
         });
       }, 700);
@@ -571,7 +576,7 @@
     function commit(next, selected = [], source = "user", mergeHistory = false) {
       if (s.aiWriteLock && source !== "ai") throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u7F16\u8F91");
       const prior = new Map(doc.objects.map((o) => [o.id, o]));
-      const now = Date.now(), last = doc.lastStroke;
+      const now = clock(), last = doc.lastStroke;
       const batch = source === "pen" && last && now >= last.time && now - last.time < 3e4 ? last.batch : s.revision + 1;
       const actor = source === "ai" ? "ai" : "user";
       next = { ...next, lastStroke: source === "pen" ? { batch, time: now } : void 0, objects: next.objects.map((o) => {
@@ -637,7 +642,7 @@
       path = path?.trim() || s.path || "drawings/" + s.displayName;
       if (!keepDirectory && path !== s.path && !path.includes("/") && !path.includes(String.fromCharCode(92))) path = "drawings/" + path;
       if (!path.toLowerCase().endsWith(".svg")) path += ".svg";
-      clearTimeout(timer);
+      cancel(timer);
       const requestGeneration = generation, requestPath = s.path;
       return serial(async () => {
         if (!active() || generation !== requestGeneration || requestPath !== s.path) throw Error("\u4F5C\u54C1\u6216\u89C6\u56FE\u5DF2\u5207\u6362\uFF0C\u4FDD\u5B58\u5DF2\u53D6\u6D88");
@@ -685,7 +690,7 @@
       }
     }
     function reset(next, path = "", fileVersion = "") {
-      clearTimeout(timer);
+      cancel(timer);
       doc = { ...next, version: s.revision + 1 };
       history = [doc];
       cursor = 0;
@@ -739,7 +744,7 @@
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
         if (s.dirty && !await (api.confirmDiscard || globalThis.confirm)("\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u4ECD\u8981\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1\u5417\uFF1F")) return false;
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
-        clearTimeout(timer);
+        cancel(timer);
         set({ busy: true, status: "\u6B63\u5728\u6253\u5F00\u2026", preview: null });
         try {
           const v = await call("load", { path });
@@ -879,7 +884,7 @@
           }
           if (verify && s.aiControl !== "stop") await verify();
           if (s.aiControl === "pause" && active()) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
+            await sleep(100);
             continue;
           }
           if (!active() || s.aiControl === "stop" || generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision || s.visible !== expectedVisible) {
@@ -896,7 +901,7 @@
           const last = objects[Math.max(from, end - 1)], nums = last.type === "path" ? last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number) ?? [] : [];
           const cursor2 = last.type === "rect" ? { x: last.x + last.width / 2, y: last.y + last.height / 2 } : last.type === "line" ? { x: last.x2, y: last.y2 } : last.type === "path" && nums.length > 1 ? { x: nums.at(-2), y: nums.at(-1) } : { x: last.x ?? 0, y: last.y ?? 0 };
           set({ aiNotice: s.aiControl === "skip" ? "\u5DF2\u8DF3\u8FC7\u7ED8\u5236\u52A8\u753B" : "\u6B63\u5728\u7ED8\u753B " + end + " / " + objects.length, aiProgress: end / objects.length, aiCursor: cursor2 });
-          if (at < objects.length) await new Promise((resolve) => setTimeout(resolve, Math.max(8, 45 / (s.aiSpeed || 1))));
+          if (at < objects.length) await sleep(Math.max(8, 45 / (s.aiSpeed || 1)));
         }
         set({ aiControl: "", aiProgress: at / objects.length, aiCursor: null });
         return { changedIds, stopped };
@@ -908,7 +913,7 @@
     async function run(job, active = () => true, verify) {
       if (s.aiWriteLock || s.aiStatus === "busy") return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
       if (s.busy && s.status === "\u6B63\u5728\u6253\u5F00\u2026") return { error: "\u753B\u5E03\u6B63\u5728\u6253\u5F00\u4F5C\u54C1\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
-      clearTimeout(timer);
+      cancel(timer);
       const aiWriteLock = ["draw", "script", "update", "remove", "duplicate", "reorder", "replace", "undo", "redo", "open"].includes(job.args.action);
       set({ aiStatus: "busy", aiWriteLock, aiOperation: job.args.action, aiNotice: job.args.action === "script" ? "AI \u6B63\u5728\u51C6\u5907\u7ED8\u753B" : "AI \u6B63\u5728\u5904\u7406\u753B\u5E03\u64CD\u4F5C", changedIds: [], aiControl: "", aiSpeed: 1, aiProgress: 0 });
       try {
@@ -1469,7 +1474,7 @@
         close();
       }, { active: s.tool === t, role: "menuitem" })));
       const status = s.storageError || s.error || (s.aiStatus === "busy" || s.aiStatus === "error" ? s.aiNotice || s.notice || "\u5904\u7406\u4E2D\u2026" : (s.aiNotice?.startsWith("\u7ED8\u753B\u5DF2\u505C\u6B62") && s.changedIds.length ? s.aiNotice : s.status) || s.notice || "\u81EA\u52A8\u4FDD\u5B58");
-      const zoom = (f) => setView((v) => ({ ...v, scale: Math.max(0.05, Math.min(8, scale * f)) }));
+      const zoom = (f) => setView((v) => ({ ...v, scale: Math.max(0.05, Math.min(8, (v.scale ?? fit) * f)) }));
       return h(
         "section",
         { ref: root, className: "dsh-drawing", "aria-label": "\u7ED8\u753B\u5DE5\u4F5C\u533A", "aria-busy": !!s.busy, onKeyDown: key, onKeyUp: (e) => {

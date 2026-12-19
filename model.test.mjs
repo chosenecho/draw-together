@@ -1,9 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDocument,fromSVG,toSVG,validateDocument} from './model.mjs'
-import {paginate,OBSERVE_BUDGET} from './observe.mjs'
 import {expandProgram} from './program.mjs'
-test('SVG roundtrip preserves editable primitives and escapes text',()=>{const d=createDocument();d.objects.push({id:'circle-a',type:'circle',x:40,y:50,r:30,stroke:'#222',fill:'#f00',strokeWidth:3},{id:'label',type:'text',x:20,y:20,text:'<& melon',stroke:'none',fill:'#222',strokeWidth:0});const out=fromSVG(toSVG(d));assert.equal(out.objects[0].r,30);assert.equal(out.objects[1].text,'<& melon')})
 test('rejects duplicate IDs, unsafe SVG and invalid paths',()=>{const d=createDocument();d.objects.push({id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2},{id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2});assert.throws(()=>validateDocument(d));assert.throws(()=>fromSVG('<!DOCTYPE svg><svg/>'));assert.throws(()=>fromSVG('<svg><path d="M0 0;evil()"/></svg>'))})
 
 test('opacity remains editable across SVG roundtrips and rejects out-of-range values',()=>{
@@ -21,14 +19,72 @@ test('safe linear and radial gradients roundtrip while external SVG references s
  assert.throws(()=>toSVG({...d,objects:[{...d.objects[0],gradient:{...d.objects[0].gradient,stops:[{offset:0,color:'url(#x)'},{offset:1,color:'#fff'}]}}]}))
 })
 
-test('large object lists paginate by budget with stable offsets and validate bounds',()=>{
- const items=Array.from({length:1300},(_,id)=>({id}))
- const first=paginate(items),rest=paginate(items,first.nextOffset),limited=paginate(items,0,500),last=paginate(items,1200,500)
- assert.equal(first.objects.length,OBSERVE_BUDGET.objects);assert.equal(first.truncated,true);assert.equal(first.nextOffset,OBSERVE_BUDGET.objects)
- assert.equal(rest.objects.length,1300-OBSERVE_BUDGET.objects);assert.equal(rest.objects[0].id,OBSERVE_BUDGET.objects);assert.equal(rest.truncated,false);assert.equal(rest.nextOffset,1300)
- assert.equal(limited.objects.length,500);assert.equal(limited.truncated,true);assert.equal(limited.nextOffset,500)
- assert.equal(last.objects.length,100);assert.equal(last.truncated,false);assert.equal(last.nextOffset,1300)
- assert.throws(()=>paginate(items,-1));assert.throws(()=>paginate(items,0,0));assert.throws(()=>paginate(items,0,501));assert.throws(()=>paginate(items,0,1.5))
+test('gradient validation enforces stop count, ordering, coordinates, fill and references',()=>{
+ const base={id:'g',type:'rect',x:0,y:0,width:10,height:10,stroke:'none',fill:'none',strokeWidth:0}
+ const stops=[{offset:0,color:'#000'},{offset:1,color:'#fff'}]
+ const gradient=(over={})=>({type:'linear',x1:0,y1:0,x2:1,y2:0,stops,...over})
+ const doc=g=>({...createDocument(),objects:[{...base,gradient:g}]})
+ const svg=toSVG(doc(gradient({x1:0,y1:0,x2:0,y2:1})))
+ for(const invalid of [
+  gradient({type:'conic'}),
+  gradient({stops:[]}),
+  gradient({stops:[{offset:0,color:'#000'}]}),
+  gradient({stops:Array.from({length:17},(_,i)=>({offset:i/16,color:'#000'}))}),
+  gradient({stops:[{offset:.5,color:'#000'},{offset:.2,color:'#fff'}]}),
+  gradient({stops:[{offset:-.1,color:'#000'},{offset:1,color:'#fff'}]}),
+  gradient({stops:[{offset:0,color:'#000'},{offset:1.1,color:'#fff'}]}),
+  gradient({stops:[{offset:0,color:'red'},{offset:1,color:'#fff'}]}),
+  gradient({x1:-.1}),gradient({x2:1.1}),gradient({x1:Infinity}),
+  gradient({type:'radial',cx:.5,cy:.5,r:1.2}),
+ ])assert.throws(()=>toSVG(doc(invalid)),'gradient should be rejected')
+ const many=Array.from({length:16},(_,i)=>({offset:i/15,color:'#0a0'}))
+ assert.doesNotThrow(()=>toSVG(doc(gradient({type:'radial',cx:.5,cy:.5,r:.6,stops:many}))))
+ assert.throws(()=>toSVG({...createDocument(),objects:[{...base,fill:'#fff',gradient:gradient()}]}),/渐变无效/)
+ // A gradient reference must resolve to a unique in-file definition; external/unknown/missing ones fail.
+ assert.throws(()=>fromSVG('<svg><rect id="x" x="0" y="0" width="10" height="10" fill="url(#dsh-gradient-nope)"/></svg>'),/渐变引用无效/)
+ const def=/<linearGradient[\s\S]*?<\/linearGradient>/.exec(svg)?.[0]
+ assert.ok(def)
+ assert.throws(()=>fromSVG(svg.replace('</defs>',def+'</defs>')),/渐变内容无效/)
+ assert.throws(()=>fromSVG(svg.replace('gradientUnits="objectBoundingBox"','gradientUnits="userSpaceOnUse"')),/渐变标识无效/)
+ assert.throws(()=>fromSVG(svg.replace(/<stop offset="0"[^>]*\/>/,'<stop offset="0" stop-color="url(#x)"/>')),/SVG 渐变定义无效|渐变色标无效/)
+})
+
+test('hostile SVG never executes, never injects markup, and stays inside the flat editable subset',()=>{
+ const text='</text><script>alert(1)</script>&"\'<img src=x onerror=alert(1)>'
+ const d=createDocument()
+ d.objects.push({id:'safe-text',type:'text',x:10,y:20,text,stroke:'none',fill:'#222222',strokeWidth:0},{id:'safe-line',type:'line',x:0,y:0,x2:10,y2:10,stroke:'#000000',fill:'none',strokeWidth:1})
+ const svg=toSVG(d)
+ assert.equal(svg.includes('<script>'),false)
+ assert.equal(svg.includes('<img'),false)
+ assert.equal(svg.includes('</text><script'),false)
+ assert.ok(svg.includes('&lt;/text&gt;&lt;script&gt;alert(1)&lt;/script&gt;&amp;&quot;'))
+ const decoded=fromSVG(svg)
+ assert.equal(decoded.objects[0].text,text,'escaped text roundtrips byte-for-byte as literal text')
+ assert.deepEqual([decoded.objects[1].x,decoded.objects[1].y,decoded.objects[1].x2,decoded.objects[1].y2],[0,0,10,10])
+ for(const xml of [
+  '<!DOCTYPE svg><svg/>',
+  '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><text x="1" y="1">&xxe;</text></svg>',
+  '<svg onload="alert(1)"><circle cx="1" cy="1" r="1"/></svg>',
+  '<svg><circle id="x" cx="1" cy="1" r="1" onclick="alert(1)"/></svg>',
+  '<svg><circle cx="1" cy="1" r="1" style="fill:url(https://evil.invalid/x)"/></svg>',
+  '<svg><a href="javascript:alert(1)"><circle cx="1" cy="1" r="1"/></a></svg>',
+  '<svg><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>',
+  '<svg><style>circle{fill:url(https://evil.invalid/x)}</style><circle cx="1" cy="1" r="1"/></svg>',
+  '<svg><image href="https://evil.invalid/x.png"/></svg>',
+  '<svg><script>alert(1)</script><circle cx="1" cy="1" r="1"/></svg>',
+  '<svg><circle cx="1" cy="1" r="1" fill="url(https://evil.invalid/x)"/></svg>',
+  '<svg><circle cx="1" cy="1" r="1" fill="url(#dsh-gradient-missing)"/></svg>',
+  '<svg><text x="1" y="1">&#x3c;script&#x3e;alert(1)&#x3c;/script&#x3e;</text></svg>',
+  '<svg><text x="1" y="1">bad\u0001text</text></svg>',
+  '<svg><text x="1" y="1"><script>alert(1)</script></text></svg>',
+  '<svg><text x="1" y="1">&unknown;</text></svg>',
+  '<svg><text x="1" y="1">x</text><script>alert(1)</script></svg>',
+ ])assert.throws(()=>fromSVG(xml),xml)
+ // Attribute values are generated only from validated numbers/colours/ids, never raw text.
+ for(const invalid of [{id:'x" onload="alert(1)'},{stroke:'url(https://evil.invalid/x)'},{fill:'" onload="alert(1)'}])
+  assert.throws(()=>toSVG({...d,objects:[{...d.objects[1],...invalid}]}))
+ for(const badText of ['bad\u0000text','bad\ud800text','字'.repeat(10001)])
+  assert.throws(()=>toSVG({...createDocument(),objects:[{id:'t',type:'text',x:1,y:1,text:badText,stroke:'none',fill:'#222222',strokeWidth:0}]}),/文字对象无效/)
 })
 
 test('bounded drawing programs repeat and generate deterministic seeded variation',()=>{
@@ -47,8 +103,51 @@ test('program expansion limits aggregate repeated path payload before mutation',
  assert.equal(bounded.length,500);assert.ok(bounded.expandedWork<=3_000_000)
 })
 
+test('program validation rejects malformed ops and enforces size, depth, object and value limits',()=>{
+ const circle={type:'circle',x:1,y:1,r:1}
+ const repeat=(count,ops=[])=>({repeat:{count,ops}})
+ const nested=n=>n===0?circle:{repeat:{count:1,ops:[nested(n-1)]}}
+ for(const [program,pattern] of [
+  [null,/程序必须包含 ops 数组/],
+  [{},/程序必须包含 ops 数组/],
+  [{ops:[]},/程序没有生成绘画对象/],
+  [{ops:[{x:1}]},/缺少 type/],
+  [{ops:[42]},/绘画操作无效/],
+  [{ops:[repeat(2,[{type:'circle',x:{random:[2,1]},y:1,r:1}])]},/random 范围无效/],
+  [{ops:[{type:'circle',x:{random:[0]},y:1,r:1}]},/不支持的绘画值/],
+  [{ops:[{type:'circle',x:{random:[0,Infinity]},y:1,r:1}]},/random 范围无效/],
+  [{ops:[repeat(-1,[circle])]},/repeat 参数无效/],
+  [{ops:[repeat(1.5,[circle])]},/repeat 参数无效/],
+  [{ops:[repeat(501,[circle])]},/repeat 参数无效/],
+  [{ops:[{repeat:{count:2,step:{x:'bad'},ops:[circle]}}]},/repeat 位移无效/],
+  [{ops:Array.from({length:5001},()=>circle)},/绘画操作过多/],
+  [{ops:[circle],pad:'x'.repeat(1_000_000)},/绘画程序超过 1 MB/],
+ ])assert.throws(()=>expandProgram(program),pattern,JSON.stringify(program)?.slice(0,120))
+ assert.equal(expandProgram({ops:[nested(6)]}).length,1,'six nested repeats are allowed')
+ assert.throws(()=>expandProgram({ops:[nested(7)]}),/程序嵌套层级无效/)
+ assert.throws(()=>expandProgram({ops:[repeat(0,[circle])]}),/程序没有生成绘画对象/)
+ const wide={type:'circle',x:1,y:1,r:1}
+ for(let i=0;i<22;i++)wide['extra'+i]=i
+ assert.throws(()=>expandProgram({ops:[wide]}),{code:'PROGRAM_LIMIT'})
+ const full={ops:[repeat(500,[repeat(10,[circle])])]}
+ assert.equal(expandProgram(full).length,5000,'5000 generated objects are allowed')
+ assert.throws(()=>expandProgram({ops:[circle,repeat(500,[repeat(10,[circle])])]}),/绘画对象超过 5000 个/)
+})
+
+test('program aggregate gradient stops and expanded work are bounded',()=>{
+ const stops=Array.from({length:16},(_,i)=>({offset:i/15,color:'#0a0'}))
+ const gradientOp={type:'rect',x:0,y:0,width:10,height:10,stroke:'none',fill:'none',strokeWidth:0,gradient:{type:'linear',stops}}
+ // 16 stops per object crosses the 16,000 cumulative stop budget after 1,001 objects.
+ assert.throws(()=>expandProgram({ops:[{repeat:{count:500,ops:[{repeat:{count:3,ops:[gradientOp]}}]}}]}),{code:'PROGRAM_LIMIT'})
+ // 5,000 paths of 400 chars stay inside the path-character budget but exceed the 3,000,000 work budget.
+ const longPath=('M0 0'+' L1 1'.repeat(80)).slice(0,400)
+ assert.equal(longPath.length,400)
+ const pathOp={type:'path',d:longPath,stroke:'none',fill:'#fff'}
+ assert.throws(()=>expandProgram({ops:[{repeat:{count:500,ops:[{repeat:{count:10,ops:[pathOp]}}]}}]}),{code:'PROGRAM_LIMIT'})
+})
+
 import { posix } from 'node:path'
-import { readDrawing, writeDrawing } from './files.mjs'
+import { readDrawing, writeDrawing, listDrawings } from './files.mjs'
 
 const style = { tx: -12.5, ty: 4.75, stroke: '#234', fill: 'none', strokeWidth: 2.5 }
 const circle = { ...style, id: 'circle-a', type: 'circle', x: 40, y: 50, r: 30, fill: '#00aa44' }
@@ -305,4 +404,70 @@ test('嵌套空循环和重复文字受累计预算约束',()=>{
  const label={type:'text',x:1,y:1,text:'字'.repeat(10000)}
  assert.equal(expandProgram({ops:[repeat(20,label)]}).length,20)
  assert.throws(()=>expandProgram({ops:[repeat(21,label)]}),{code:'PROGRAM_LIMIT'})
+})
+
+test('oversized SVG output is rejected before any write',async()=>{
+ const w=workspace()
+ const d='M0 0'+' L1 1'.repeat(8000) // 40,005 chars, inside the per-path limit
+ const doc=drawing(...Array.from({length:140},(_,i)=>({...path,id:'p'+i,d})))
+ assert.ok(Buffer.byteLength(toSVG(doc))>5*1024*1024)
+ await assert.rejects(w.save(doc),/SVG 文件超过 5 MiB/)
+ assert.equal(w.writes.length,0)
+ assert.equal(w.entries.size,0)
+})
+
+test('empty file version is treated as create-if-absent and never overwrites an existing file',async()=>{
+ const w=workspace()
+ const first=await w.save(drawing(circle))
+ for(const version of ['',null,undefined]){
+  await assert.rejects(w.save(drawing(path),version),/已存在/)
+  assert.deepEqual((await w.open()).document,drawing(circle))
+ }
+ assert.equal(w.writes.length,1)
+ assert.equal((await w.open()).version,first.version)
+})
+
+test('listDrawings walks workspace SVGs, skips hidden, oversized and unreadable entries, and sorts by modification time',async()=>{
+ const entries=new Map(),dirs=new Map()
+ const put=(name,svg,extra={})=>entries.set(name,{bytes:Buffer.from(svg),version:'v-'+name,...extra})
+ put('/work/old.svg',toSVG(drawing(circle)))
+ put('/work/new.SVG',toSVG(drawing(path)))
+ put('/work/nested/deep.svg',toSVG(drawing(label)))
+ put('/work/broken.svg','<svg><script>alert(1)</script></svg>')
+ entries.set('/work/huge.svg',{bytes:Buffer.alloc(0),version:'huge'})
+ const entry=(name,extra={})=>({name,type:'file',target:'/work/'+name,size:entries.get('/work/'+name)?.bytes.length??10,mtimeMs:100,...extra})
+ dirs.set('/work',[
+  entry('old.svg'),
+  entry('new.SVG',{mtimeMs:300}),
+  entry('broken.svg',{mtimeMs:250}),
+  entry('missing.svg',{mtimeMs:50}),
+  entry('huge.svg',{size:5*1024*1024+1,mtimeMs:400}),
+  entry('notes.txt',{mtimeMs:500}),
+  entry('.hidden.svg',{mtimeMs:500}),
+  {name:'node_modules',type:'directory',target:'/work/node_modules'},
+  {name:'outside',type:'directory',target:'/work-other'},
+  {name:'nested',type:'directory',target:'/work/nested'},
+ ])
+ dirs.set('/work/nested',[
+  entry('nested/deep.svg',{name:'deep.svg',target:'/work/nested/deep.svg',mtimeMs:200}),
+  {name:'again',type:'directory',target:'/work/nested'}, // cycle back to an already visited target
+  {name:'escape.svg',type:'file',target:'/work-other/escape.svg',size:10,mtimeMs:900},
+ ])
+ const ctx={
+  fs:{resolve:(name,options)=>posix.resolve(options?.cwd??'/',name),contains:(root,name)=>name.startsWith(root+'/'),
+   async stat(name){const e=entries.get(name);if(!e)throw Object.assign(new Error('missing'),{code:'FS_NOT_FOUND'});return {type:'file',size:e.bytes.length,version:e.version}},
+   async readBytes(name){return entries.get(name).bytes},
+   async listDir(target,signal){signal?.throwIfAborted();return dirs.get(target)??[]}},
+  workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},
+ }
+ const result=await listDrawings(ctx,'s')
+ assert.deepEqual(result.works,[
+  {path:'new.SVG',modified:300},
+  {path:'nested/deep.svg',modified:200},
+  {path:'old.svg',modified:100},
+ ])
+ assert.equal(result.skipped,2,'invalid SVG and missing file are skipped and counted; oversized and non-SVG entries are ignored')
+ const controller=new AbortController();controller.abort()
+ await assert.rejects(listDrawings(ctx,'s',controller.signal))
+ await assert.rejects(listDrawings({...ctx,workspaceFiles:{scopeOf:async()=>null}},'s'),/工作区不可用/)
 })
