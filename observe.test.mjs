@@ -356,7 +356,7 @@ test('tool schema documents full-first observation and still rejects invalid pag
  const {apply}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
  let tool,start
  apply({on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},systemPrompt:{section(){},context(){}},webServer:{register(){}},workspaceFiles:{scopeOf:async()=>null}})
- assert.match(tool.description,/默认在预算内一次返回/);assert.match(tool.description,/完整可编辑对象/);assert.match(tool.description,/truncated\/nextOffset/);assert.match(tool.description,/full=false/);assert.match(tool.description,/limit（1 到 500）/);assert.match(tool.description,/受同一安全预算约束/)
+ assert.match(tool.description,/one call returns, within budget, all complete editable objects/);assert.match(tool.description,/truncated:false/);assert.match(tool.description,/truncated\/nextOffset/);assert.match(tool.description,/full=false=compact summary/);assert.match(tool.description,/limit=1–500/);assert.match(tool.description,/same safety budget/)
  assert.ok(tool.parameters.offset&&tool.parameters.limit)
  const agent={session:{id:'s'}},ctx={agent}
  for(const args of [{action:'read',offset:-1},{action:'read',offset:1.5},{action:'read',limit:0},{action:'read',limit:501},{action:'read',limit:2.5},{action:'read',limit:'3'},{action:'state',offset:'0'}]){

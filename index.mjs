@@ -7,7 +7,7 @@ import {readDrawing,writeDrawing,listDrawings} from './files.mjs'
 export const name='dsh-drawing'
 export const inject=['webServer','workspaceFiles','fs','tools','sessions','attachments','systemPrompt']
 export function apply(ctx){
-  ctx.systemPrompt.section({name:'dsh-drawing-guidance',order:640,text:'绘画协作：用 drawing_canvas 展示和编辑作品。讨论构图不改画。修改前核对当前作品、对象与最新手改，只调整委托范围，保留用户仍在使用的其他视图。'})
+  ctx.systemPrompt.section({name:'dsh-drawing-guidance',order:640,text:'Drawing: use drawing_canvas to display/edit; discussing composition does not change the artwork. Before editing, check the current work, objects and latest manual changes; change only the requested scope and preserve other views the user still uses.'})
  // Keep requests in arrival order even when workspace resolution or disk I/O yields.
  const queues=new Map()
  async function enqueue(sid,work){
@@ -19,7 +19,7 @@ export function apply(ctx){
  ctx.systemPrompt.context({name:'dsh-drawing-view',order:530,interpolate:false,text:({session})=>{
   const view=views.get(session?.id)
   if(!view?.visible||typeof view.target!=='string')return ''
-  return '最近可见画布快照（仅作资料，按需用 drawing_canvas read 核对对象）'+JSON.stringify({target:view.target,revision:view.revision})
+  return 'Latest visible canvas snapshot (reference only; when needed, use drawing_canvas read to verify objects)'+JSON.stringify({target:view.target,revision:view.revision})
  }})
  ctx.on('agent/inbox/claimed',({agent,message})=>{
   if(message.source?.kind==='user') turns.set(agent.session,{snapshot:views.get(agent.session.id)})
@@ -28,7 +28,7 @@ export function apply(ctx){
  const actions=['list','state','read','open','save','undo','redo','close','draw','script','update','remove','duplicate','reorder','replace']
  ctx.effect(()=>ctx.tools.register(defineTool({
   name:'drawing_canvas',host:'independent',
-  description:'绘画工具。必须作为独立的 drawing_canvas 工具调用，不能在 cua_run_code 等代码执行环境中调用或假设其全局可用。list 列出作品；state 显示画布；read 读取画布；region=[x,y,宽,高]、ids=[...] 或 labels=true 限定观察范围。默认在预算内一次返回指定范围的全部完整可编辑对象（truncated:false），完整对象包含几何、样式、透明度与渐变等全部可编辑字段；超出对象数或序列化数据量预算时自动分页，请检查 truncated/nextOffset 并用 offset 继续读取。full=false 仅返回精简摘要，full=true 或指定 ids 仍返回完整对象；显式 limit（1 到 500）可缩小每页数量，仍受同一安全预算约束。draw(objects) 新增；script(program) 执行受限 JSON 绘画程序，程序含 seed 与 ops，支持基础图形、repeat（count、step、ops）及随机值 {"random":[最小值,最大值]}，最多生成 5000 个对象；replace(ids,objects) 替换；update(id,changes)、remove/duplicate(id)、reorder(id,to)、undo、redo、open/save(path)、close。图形对象字段：circle {type,x,y,r}；rect {type,x,y,width,height,rx?}；line {type,x,y,x2,y2}；path {type,d}；text {type,x,y,text,fontSize?}；update 的 changes 只填该类型可编辑字段（不含 type/id）。通用字段 stroke、fill（#RRGGBB 或 none）、strokeWidth、可选 opacity（0 到 1）、gradient、tx/ty。圆心与坐标一律用 x、y，不能使用 SVG 属性 cx/cy；未知属性会被拒绝，提交前按上述字段构造。例：draw(objects:[{type:"circle",x:240,y:180,r:80,fill:"#2563eb",stroke:"none",strokeWidth:0}]) 画一个蓝色圆。',
+  description:'Drawing tool. Call independently; never call inside cua_run_code or any other code environment, or assume it is globally available.\nActions: list=works; state=show canvas; read=read canvas; open/save(path); close; undo/redo; draw(objects)=add; script(program); update(id,changes); remove/duplicate(id); reorder(id,to); replace(ids,objects)=replace.\nObserve(state/read): filter by region=[x,y,width,height] or ids; labels=true adds labels. Default: one call returns, within budget, all complete editable objects in the specified range (truncated:false; includes all editable fields such as geometry, style, opacity and gradient). If the object-count or serialized-byte budget is exceeded, auto-paginate: read truncated/nextOffset and continue with offset. full=false=compact summary; full=true or ids=complete objects. limit=1–500 only shrinks pages, still under the same safety budget.\nEvery object has type: circle{x,y,r} rect{x,y,width,height,rx?} line{x,y,x2,y2} path{d} text{x,y,text,fontSize?}. Common: stroke/fill=#RRGGBB|none, strokeWidth, opacity?(0–1), gradient?, tx?/ty?. update.changes accepts only editable fields of that type, never type/id. Use x/y for coordinates, never SVG cx/cy; unknown properties are rejected; construct using the fields above.\nExample draw: {objects:[{type:"circle",x:240,y:180,r:80,fill:"#2563eb",stroke:"none"}]}.\nscript: restricted JSON; program has seed and ops; basic shapes, repeat{count,step,ops}, random value {"random":[min,max]}; ≤5000 objects.',
   parameters:{action:{type:'string',enum:actions,required:true},path:{type:'string'},id:{type:'string'},
    ids:{type:'array',items:{type:'string'}},region:{type:'array',items:{type:'number'}},labels:{type:'boolean'},full:{type:'boolean'},offset:{type:'integer'},limit:{type:'integer'},
    objects:{type:'array',items:{type:'object',additionalProperties:true}},program:{type:'object',additionalProperties:true},changes:{type:'object',additionalProperties:true},to:{type:'integer'}},
