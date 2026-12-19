@@ -5,13 +5,13 @@ import {expandProgram} from './program.mjs'
 const token=()=>crypto.randomUUID()
 
 // Retry delivery only. The operation must run at most once.
-export async function deliverDrawingJob(call,id,execute){
+export async function deliverDrawingJob(call,id,execute,{wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),confirmTimeout=2000}={}){
   const owner={id,token:token()}
   async function send(action,data){
     for(let attempt=1;;attempt++){
       try{return await call(action,data)}catch(error){
         if(attempt>=3)throw error
-        await new Promise(resolve=>setTimeout(resolve,150*attempt))
+        await wait(150*attempt)
       }
     }
   }
@@ -20,7 +20,7 @@ export async function deliverDrawingJob(call,id,execute){
   async function verify(){
     let timer
     try{
-      const reply=await Promise.race([call('claim',owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2000)})])
+      const reply=await Promise.race([call('claim',owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),confirmTimeout)})])
       if(reply?.claimed)return
     }catch{}finally{clearTimeout(timer)}
     throw Object.assign(Error('任务已取消或连接超时，执行结果尚未确认，请核对画布'),{code:'UNKNOWN_RESULT'})
@@ -79,7 +79,13 @@ function checkFields(values,type,creating){
 }
 function patch(o,{id,groupId,...changes}){return {...o,...changes}}
 
-export function createDrawingModel(sid){
+// Timers, pacing and wall clock are injectable so tests can advance them explicitly instead of sleeping.
+export function createDrawingModel(sid,{
+  sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+  schedule=(fn,ms)=>setTimeout(fn,ms),
+  cancel=id=>clearTimeout(id),
+  clock=()=>Date.now(),
+}={}){
   let doc=createDocument(), history=[doc], cursor=0, io=Promise.resolve(), timer, generation=token(), restored=false
   let s={path:'',displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,tool:'pen',size:6,aiWriteLock:false,aiOperation:'',
     status:'',zoom:1,color:'#2463eb',selected:[],recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
@@ -116,10 +122,10 @@ export function createDrawingModel(sid){
     stash()
   }
   function autosave(){
-    clearTimeout(timer)
+    cancel(timer)
     if(s.aiStatus==='busy')return
     if(restored||!s.dirty)return
-    timer=setTimeout(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},700)
+    timer=schedule(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},700)
   }
   async function call(action,data={}){
     const r=await fetch('/dsh-drawing',{method:'POST',headers:{'Content-Type':'application/json','X-DSH-Drawing':'1'},body:JSON.stringify({sessionId:sid,action,...data})})
@@ -136,7 +142,7 @@ export function createDrawingModel(sid){
   function commit(next,selected=[],source='user',mergeHistory=false){
     if(s.aiWriteLock&&source!=='ai')throw Error('AI 正在绘画，请等待任务结束或停止后再编辑')
     const prior=new Map(doc.objects.map(o=>[o.id,o]))
-    const now=Date.now(),last=doc.lastStroke
+    const now=clock(),last=doc.lastStroke
     const batch=source==='pen'&&last&&now>=last.time&&now-last.time<30000?last.batch:s.revision+1
     const actor=source==='ai'?'ai':'user'
     next={...next,lastStroke:source==='pen'?{batch,time:now}:undefined,objects:next.objects.map(o=>{
@@ -184,7 +190,7 @@ export function createDrawingModel(sid){
     path=path?.trim()||s.path||'drawings/'+s.displayName
     if(!keepDirectory&&path!==s.path&&!path.includes('/')&&!path.includes(String.fromCharCode(92)))path='drawings/'+path
     if(!path.toLowerCase().endsWith('.svg'))path+='.svg'
-    clearTimeout(timer)
+    cancel(timer)
     const requestGeneration=generation, requestPath=s.path
     return serial(async()=>{
       if(!active()||generation!==requestGeneration||requestPath!==s.path)throw Error('作品或视图已切换，保存已取消')
@@ -217,7 +223,7 @@ export function createDrawingModel(sid){
     }catch(e){set({status:'改名失败：'+e.message});throw e}
   }
   function reset(next,path='',fileVersion=''){
-    clearTimeout(timer)
+    cancel(timer)
     doc={...next,version:s.revision+1}
     history=[doc];cursor=0;generation=token();restored=false
     set({path,input:path,displayName:filename(path)||defaultName(),fileVersion,revision:doc.version,dirty:false,
@@ -245,7 +251,7 @@ export function createDrawingModel(sid){
       if(!current())throw Error('作品已切换，请重新打开')
       if(s.dirty&&!await (api.confirmDiscard||globalThis.confirm)('当前修改尚未保存，仍要打开其他作品吗？'))return false
       if(!current())throw Error('作品已变化，请重新打开')
-      clearTimeout(timer)
+      cancel(timer)
       set({busy:true,status:'正在打开…',preview:null})
       try{
         const v=await call('load',{path})
@@ -358,7 +364,7 @@ export function createDrawingModel(sid){
         if(!active())throw Error('会话已切换，绘画已停止')
         if(generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
         if(verify&&s.aiControl!=='stop')await verify()
-        if(s.aiControl==='pause'&&active()){await new Promise(resolve=>setTimeout(resolve,100));continue}
+        if(s.aiControl==='pause'&&active()){await sleep(100);continue}
         if(!active()||s.aiControl==='stop'||generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
         if(s.aiControl==='skip')at=objects.length
         else at=Math.min(objects.length,at+size)
@@ -368,7 +374,7 @@ export function createDrawingModel(sid){
         const last=objects[Math.max(from,end-1)],nums=last.type==='path'?(last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number)??[]):[]
         const cursor=last.type==='rect'?{x:last.x+last.width/2,y:last.y+last.height/2}:last.type==='line'?{x:last.x2,y:last.y2}:last.type==='path'&&nums.length>1?{x:nums.at(-2),y:nums.at(-1)}:{x:last.x??0,y:last.y??0}
         set({aiNotice:s.aiControl==='skip'?'已跳过绘制动画':'正在绘画 '+end+' / '+objects.length,aiProgress:end/objects.length,aiCursor:cursor})
-        if(at<objects.length)await new Promise(resolve=>setTimeout(resolve,Math.max(8,45/(s.aiSpeed||1))))
+        if(at<objects.length)await sleep(Math.max(8,45/(s.aiSpeed||1)))
       }
       set({aiControl:'',aiProgress:at/objects.length,aiCursor:null})
       return {changedIds,stopped}
@@ -380,7 +386,7 @@ export function createDrawingModel(sid){
   async function run(job,active=()=>true,verify){
     if(s.aiWriteLock||s.aiStatus==='busy')return {error:'画布正在处理另一项操作'}
     if(s.busy&&s.status==='正在打开…')return {error:'画布正在打开作品，请稍后重试'}
-    clearTimeout(timer)
+    cancel(timer)
     const aiWriteLock=['draw','script','update','remove','duplicate','reorder','replace','undo','redo','open'].includes(job.args.action)
     set({aiStatus:'busy',aiWriteLock,aiOperation:job.args.action,aiNotice:job.args.action==='script'?'AI 正在准备绘画':'AI 正在处理画布操作',changedIds:[],aiControl:'',aiSpeed:1,aiProgress:0})
     try{
