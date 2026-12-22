@@ -1,0 +1,194 @@
+import {createDocument} from './model.mjs'
+import {exportDrawing} from './ui.mjs'
+
+export function replica(sid,ready,show,close,release){
+ const clientId=crypto.randomUUID(),listeners=new Set()
+ let doc=createDocument(),s={displayName:'我的画作.svg',path:'',tool:'pen',size:6,color:'#2463eb',recent:[],changedIds:[],revision:0,status:'正在连接画布…'}
+ let sequence=-1,epoch,hand,heartbeat,tail=Promise.resolve(),stream,refs=0,serial=0,lastCommand
+ let eviction,channel,db,refresh=0
+ const scope=JSON.stringify([globalThis.location?.pathname??'/',sid]),acknowledged=new Set()
+ function retire(){
+  if(!release||refs||listeners.size)return
+  clearTimeout(eviction)
+  eviction=setTimeout(()=>{if(!refs&&!listeners.size)release(api)},60000)
+ }
+ async function transaction(mode,operation){
+  db??=new Promise((resolve,reject)=>{
+   const open=indexedDB.open('dsh-drawing-input-v2',1)
+   open.onupgradeneeded=()=>open.result.createObjectStore('inputs',{keyPath:['scope','id']})
+   open.onsuccess=()=>resolve(open.result)
+   open.onerror=()=>reject(open.error)
+  })
+  const connection=await db
+  return new Promise((resolve,reject)=>{
+   const tx=connection.transaction('inputs',mode)
+   const request=operation(tx.objectStore('inputs'))
+   tx.oncomplete=()=>resolve(request?.result)
+   tx.onabort=()=>reject(tx.error)
+  })
+ }
+ function set(values){
+  s={...s,...values}
+  if(hand&&(values.preview||values.erasePreview))
+   void stash(hand,values.erasePreview??[...doc.objects,values.preview])
+  for(const f of listeners)f()
+ }
+ function stash(id,objects){
+  const {generation,revision,path,displayName,fileVersion,saveConflict}=s
+  const input={scope,id,sid,format:2,generation,revision,path,displayName,fileVersion,saveConflict,document:{...doc,objects}}
+  return transaction('readwrite',store=>store.put(input)).catch(()=>set({storageError:'未能保存本地输入，请保持连接'}))
+ }
+ function fail(e){set({error:e.message??String(e)})}
+ async function discover(){
+  const ticket=++refresh
+  const rows=await transaction('readonly',store=>store.getAll(IDBKeyRange.bound([scope],[scope,[]])))
+  if(ticket!==refresh)return
+  const drafts=rows.filter(r=>r.id!==hand&&!acknowledged.has(r.id)).map(r=>({
+   id:r.id,name:r.path||r.displayName,count:r.document.objects.length,revision:r.revision
+  }))
+  set({drafts})
+ }
+ async function restore(item){
+  if(s.dirty)throw Error('请先保存当前修改再找回草稿')
+  const {generation,revision}=s
+  const input=await transaction('readonly',store=>store.get([scope,item.id]))
+  if(!input||input.revision!==item.revision)throw Error('本地输入已更新，请重新核对')
+  await submit('restore',{input,generation,revision})
+  await transaction('readwrite',store=>store.delete([scope,item.id]))
+  channel?.postMessage(scope)
+  set({error:''})
+  await discover()
+ }
+ function accept(frame,initial=false){
+  if(frame.sid!==sid)return
+  if(epoch!==frame.epoch){
+   if(!initial)return
+   epoch=frame.epoch;sequence=-1
+  }
+  if(frame.seq<sequence)return
+  const first=sequence<0
+  sequence=frame.seq
+  doc=frame.doc
+  const ids=frame.receipts.filter(id=>!acknowledged.has(id))
+  for(const id of ids)acknowledged.add(id)
+  while(acknowledged.size>192)acknowledged.delete(acknowledged.values().next().value)
+  if(ids.length)void transaction('readwrite',store=>{for(const id of ids)store.delete([scope,id])})
+   .then(()=>{if(first||s.drafts?.length)return discover()}).catch(fail)
+  else if(first)void discover().catch(fail)
+  const switched=s.generation!==frame.state.generation
+  set({...frame.state,turnId:frame.turnId,...(switched?{preview:null,erasePreview:null,viewCommand:null}:{}),...(first?{error:''}:{})})
+  const cmd=frame.cmd
+  if(cmd&&cmd.id!==lastCommand&&cmd.generation===s.generation&&refs){
+   lastCommand=cmd.id
+   void display(cmd).catch(fail)
+  }
+ }
+ async function call(action,data={}){
+  const ctx=await ready
+  const r=await ctx.remote.drawingWorks.request(JSON.stringify({sid,clientId,action,...data}))
+  if(!r.ok)throw Error('绘画连接失败')
+  const value=JSON.parse(r.value??r.data??r.result)
+  if(value.error)throw Error(value.error)
+  return value
+ }
+ async function display({args,id,generation}){
+  const result={}
+  try{
+   if(args.action==='confirm')result.confirmed=!!await api.confirmDiscard?.(args.message)
+   else if(args.action==='close')close(sid)
+   else if(args.action==='export'){
+    if(s.visible){
+     await exportDrawing(doc,s.displayName,args.format,()=>refs&&s.generation===generation)
+     result.downloadStarted=true
+    }
+   }else{
+    show(sid)
+    if(args.action==='view')set({viewCommand:{dx:0,dy:0,...args}})
+   }
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+   result.visible=!!(refs&&s.visible&&api.isVisible?.())
+  }finally{await call('display',{id,result})}
+ }
+ function connect(){
+  if(++refs===1){
+   if(globalThis.BroadcastChannel){
+    channel=new BroadcastChannel('dsh-drawing-input-v2')
+    channel.onmessage=e=>{if(e.data===scope)void discover().catch(fail)}
+   }
+   const ticket=++serial
+   ;(async()=>{
+    const ctx=await ready
+    if(ticket!==serial)return
+    const subscription=stream=ctx.remote.$stream({name:'drawing-'+clientId,open:signal=>ctx.remote.drawingWorks.watch(JSON.stringify({sid,clientId}),signal),ended:()=>Error('绘画连接中断')})
+    let initial=true
+    for await(const frame of subscription){
+     if(ticket!==serial)break
+     const data=JSON.parse(frame.value);
+     accept(data,true)
+     frame.accept()
+     if(initial){initial=false;void view().catch(fail)}
+    }
+   })().catch(e=>{if(ticket===serial)fail(e)})
+  }
+  return ()=>{
+   if(--refs)return
+   endHand()
+   channel?.close();channel=null
+   void db?.then(connection=>connection.close()).catch(()=>{});db=null
+   serial++
+   void stream?.dispose()
+   stream=null
+   retire()
+  }
+ }
+ function view(closed=false){return call('visibility',{closed,visible:!!s.visible&&!!api.isVisible?.()})}
+ function enqueue(action,data){
+  const result=tail.then(()=>call(action,data))
+  tail=result.catch(fail)
+  return result
+ }
+ function submit(action,extra={}){
+  const id=hand&&['commit','update'].includes(action)?hand:crypto.randomUUID()
+  const data={id,generation:s.generation,revision:s.revision,...extra}
+  if(['commit','update'].includes(action)){
+   const objects=data.objects??doc.objects.map(o=>o.id===data.target?{...o,...data.changes}:o)
+   const written=stash(id,objects)
+   tail=tail.then(()=>written)
+  }
+  return enqueue(action,data).then(frame=>{accept(frame);return true},e=>{
+   if(['commit','update'].includes(action)){channel?.postMessage(scope);void discover().catch(fail)}
+   throw e
+  })
+ }
+ function beginHand(){
+  if(hand||!s.generation||s.aiWriteLock)return false
+  hand=crypto.randomUUID()
+  const data={id:hand,generation:s.generation,revision:s.revision}
+  void enqueue('begin',data)
+  heartbeat=setInterval(()=>void enqueue('begin',data),5000)
+  return true
+ }
+ function endHand(){
+  if(!hand)return
+  clearInterval(heartbeat)
+  void enqueue('end',{id:hand})
+  hand=null
+ }
+ async function change(action,path){
+  const {generation,revision,dirty}=s
+  if(dirty&&!await api.confirmDiscard('放弃未保存的修改？'))return false
+  return submit(action,{path,confirmed:dirty,generation,revision})
+ }
+ const api={restore,get s(){return s},get doc(){return doc},set,sub:f=>{listeners.add(f);return()=>{listeners.delete(f);retire()}},call,connect,
+  view,visibility:(visible,closed=false)=>{set({visible});void view(closed).catch(fail)},beginHand,endHand,
+  commit:(next,source)=>submit('commit',{objects:next.objects,source}),
+  editText:(target,text,revision)=>submit('update',{target,changes:{text},revision}),
+  updateObject:(target,changes,revision)=>submit('update',{target,changes,revision}),
+  save:()=>submit('save'),saveAs:path=>submit('copy',{path}),newDocument:()=>change('new'),open:path=>change('open',path),
+  undo:()=>submit('undo'),redo:()=>submit('redo'),
+  async stopTurn(){
+   try{accept(await call('stop',{generation:s.generation,turnId:s.turnId}))}
+   catch{set({error:'停止结果待核对'})}
+  }}
+ return api
+}

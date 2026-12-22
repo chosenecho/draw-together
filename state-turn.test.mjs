@@ -3,9 +3,7 @@ import assert from 'node:assert/strict'
 import {createDrawingModel} from './state.mjs'
 
 const circle={type:'circle',x:10,y:11,r:8}
-function storage(){const data=new Map();return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}}
 function setup(){
-  for(const key of ['sessionStorage','localStorage'])Object.defineProperty(globalThis,key,{value:storage(),configurable:true})
   globalThis.location={pathname:'/turn-test'}
   globalThis.confirm=()=>true
   globalThis.fetch=async(_,options)=>({ok:true,json:async()=>({})})

@@ -428,43 +428,6 @@ for(const closed of [true,false])test('DR05 同轮观察不得重开'+(closed?'�
   assert.equal(m.doc.objects.length,1)
 })
 
-test('DR05 客户端关闭后同轮 state 完成不调用 openTabIn，新轮展示只调用一次',async t=>{
-  mockObservation(t)
-  const {build}=await import('esbuild')
-  const js=await build({entryPoints:['client.js'],bundle:true,write:false})
-  t.mock.timers.enable({apis:['setTimeout']})
-  const slots={},opened=[],acks=[]
-  let close,cleanup,turnId=7
-  const react={useEffect:f=>{cleanup=f()}}
-  const ctx={effect:f=>f(),slots:{inject:(name,f)=>f(),register:({name},fn)=>{slots[name]=fn}},
-    sidebarRightTabs:{register(){}},sidebarRight:{
-      registerCloseHandler:(_,handler)=>{close=handler},
-      openTabIn:sid=>opened.push(sid)
-    }}
-  const loader={load:({factory})=>factory(()=>react).apply(ctx)}
-  new Function('window',js.outputFiles[0].text)({__ModuleLoader__:loader})
-  t.mock.method(globalThis,'fetch',async(_,opts)=>{
-    const req=JSON.parse(opts.body)
-    if(req.action==='ack')acks.push(req.result)
-    const reply=req.action==='poll'?{id:String(acks.length+1),turnState:{id:turnId},args:{action:'state'}}:{claimed:true}
-    return {ok:true,json:async()=>reply}
-  })
-  const flush=()=>new Promise(resolve=>setImmediate(resolve))
-  slots['conversation.session.header.actions']({sessionId:'dr05'})
-  t.after(()=>cleanup())
-  await flush()
-  assert.deepEqual(opened,['dr05'])
-  close('dr05')
-  t.mock.timers.tick(700);await flush()
-  assert.equal(acks[1]?.success,true)
-  assert.equal(acks[1].visible,false)
-  assert.deepEqual(opened,['dr05'])
-  turnId++
-  t.mock.timers.tick(700);await flush()
-  assert.equal(acks[2]?.visible,true)
-  assert.deepEqual(opened,['dr05','dr05'])
-})
-
 test('DR05 首次 state 预览生成期间手动关闭，迟到结果不展开',async t=>{
   mockObservation(t)
   const {m}=fixture()

@@ -34,6 +34,7 @@ class ModelServer:
         self.estimated_tokens = 0
         self.turn = 0
         self.pending = []
+        self.release_tool = threading.Event()
         self.calls = []        # every tool call: {turn, name, args, id, result}
         self.requests = 0
         self.usage = {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
@@ -181,7 +182,12 @@ class ModelServer:
         if step:
             call = {'turn': turn, 'id': 'call_' + uuid.uuid4().hex[:12], 'name': step['tool'],
                     'args': self._resolve(step.get('args', {})), 'result': None}
+            if step.get('hold'):
+                self.release_tool.clear()
             self.calls.append(call)
+            if step.get('hold'):
+                if not self.release_tool.wait(12):
+                    self.errors.append('held model call timed out')
             delta = {'role': 'assistant', 'content': None, 'tool_calls': [{
                 'index': 0, 'id': call['id'], 'type': 'function',
                 'function': {'name': call['name'], 'arguments': json.dumps(call['args'], ensure_ascii=False)}}]}
@@ -231,6 +237,7 @@ class ModelServer:
         conn = http.client.HTTPConnection(target.hostname, target.port, timeout=300)
         previous = self.usage['total_tokens']
         rejected = False
+        stream_usage = None
         try:
             conn.request('POST', target.path.rstrip('/') + '/chat/completions', json.dumps(body).encode(),
                          {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + model['gateway_key']})
@@ -289,7 +296,8 @@ class ModelServer:
                 chunk = json.loads(line[5:])
                 if self._gateway_error(chunk):
                     failed = True
-                self._meter(chunk.get('usage'), chunk.get('model'))
+                stream_usage = chunk.get('usage') or stream_usage
+                self._meter(None, chunk.get('model'))
                 for choice in chunk.get('choices') or []:
                     finished |= choice.get('finish_reason') in ('stop', 'tool_calls')
                     if agent and choice.get('index', 0) == 0:
@@ -324,6 +332,8 @@ class ModelServer:
                 self.finished.add(turn)
         finally:
             conn.close()
+            if stream_usage:
+                self._meter(stream_usage, None)
             if not rejected and self.usage['total_tokens'] == previous:
                 # Conservative budget charge only. Never report it as metered usage.
                 limit = body.get('max_completion_tokens') or body.get('max_tokens') or model['max_tokens']

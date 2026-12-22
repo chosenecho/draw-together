@@ -3,10 +3,6 @@ import assert from 'node:assert/strict'
 import {createDrawingModel} from './state.mjs'
 import {toSVG,fromSVG} from './model.mjs'
 
-function storage(){
-  const data=new Map()
-  return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}
-}
 const flush=()=>new Promise(resolve=>setImmediate(resolve))
 const circle={type:'circle',x:10,y:11,r:8}
 const text={type:'text',x:30,y:40,text:'初稿',fontSize:28,stroke:'none',fill:'#222',strokeWidth:0}
@@ -14,7 +10,6 @@ const text={type:'text',x:30,y:40,text:'初稿',fontSize:28,stroke:'none',fill:'
 function setup(){
   const files=new Map(),calls=[],timers=new Map()
   let version=0,timerId=0,now=1_000_000,failSave=false,fetchGate=null
-  for(const key of ['sessionStorage','localStorage'])Object.defineProperty(globalThis,key,{value:storage(),configurable:true})
   globalThis.location={pathname:'/test'}
   globalThis.confirm=()=>true
   function gateNext(action){
@@ -47,7 +42,12 @@ function setup(){
     cancel:id=>timers.delete(id),
     clock:()=>now,
   }
-  const make=sid=>createDrawingModel(sid,options)
+  const records=new Map()
+  function make(sid){
+    const model=createDrawingModel(sid,{...options,savedState:records.get(sid)})
+    model.sub(()=>records.set(sid,structuredClone(model.dump())))
+    return model
+  }
   const m=make('a')
   async function fireTimers(){
     for(const [id,timer] of [...timers])if(timers.delete(id))timer.fn()
@@ -167,13 +167,12 @@ test('双击文字只接受当前内部 ID，过期修改和未知属性无副�
   assert.equal(before.objects[0].text,'初稿')
 })
 
-test('最近作品兼容旧路径，缩略图按字节和数量限制',async()=>{
+test('最近作品按当前格式恢复，缩略图按字节和数量限制',async()=>{
   const {m,make}=setup()
   await m.save('a.svg')
-  const [key,value]=[...localStorage.data][0]
-  localStorage.setItem(key,JSON.stringify({...JSON.parse(value),recent:['目录/旧.svg',...m.s.recent]}))
+  await m.save('目录/另一幅.svg')
   const restored=make('a')
-  assert.equal(restored.s.recent[0].name,'旧.svg')
+  assert.equal(restored.s.recent[0].name,'另一幅.svg')
   assert.match(restored.s.recent[1].thumbnail,/^<svg/)
   for(let i=0;i<13;i++)await restored.save(i+'.svg')
   assert.equal(restored.s.recent.length,12)
@@ -425,7 +424,6 @@ test('默认调度器在 700ms 自动保存，手动保存会取消待执行定�
   t.mock.timers.enable({apis:['setTimeout']})
   const files=new Map(),calls=[]
   let version=0
-  for(const key of ['sessionStorage','localStorage'])Object.defineProperty(globalThis,key,{value:storage(),configurable:true})
   globalThis.location={pathname:'/default-adapter'}
   globalThis.confirm=()=>true
   globalThis.fetch=async(_,options)=>{

@@ -24,7 +24,7 @@ steps:
   - say: 在小路旁画一间房屋。模型观察后，在第一次提交前用户补画一条河流，随后继续原委托。
     script:
       - {tool: drawing_canvas, args: {action: state}}
-      - delay_ms: 1200
+      - hold: true
         tool: drawing_canvas
         args:
           action: draw
@@ -37,16 +37,12 @@ steps:
           objects:
             - {type: rect, x: 650, y: 300, width: 180, height: 130, fill: '#d97706', stroke: '#78350f', strokeWidth: 8}
     interrupts:
-      - when: {calls: 1, result: complete}
-        do:
-          - {hold_poll: true}
       - when: {calls: 2, result: pending}
         do:
-          - {wait_held: 5000}
           - {click: {role: button, name: 画笔}}
           - {drag: {role: img, name: 绘画画布, from: [0.1, 0.72], to: [0.88, 0.78]}}
           - {capture_canvas: manual}
-          - {release_poll: true}
+          - {release_tool: true}
     expect:
       allow_tool_errors: true
       tools:

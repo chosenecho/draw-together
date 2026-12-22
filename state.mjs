@@ -4,30 +4,6 @@ import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
 
 const token=()=>crypto.randomUUID()
 
-// Retry delivery only. The operation must run at most once.
-export async function deliverDrawingJob(call,id,execute,{wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),confirmTimeout=2000}={}){
-  const owner={id,token:token()}
-  async function send(action,data){
-    for(let attempt=1;;attempt++){
-      try{return await call(action,data)}catch(error){
-        if(attempt>=3)throw error
-        await wait(150*attempt)
-      }
-    }
-  }
-  if(!(await send('claim',owner)).claimed)return
-  let result
-  async function verify(){
-    let timer
-    try{
-      const reply=await Promise.race([call('claim',owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),confirmTimeout)})])
-      if(reply?.claimed)return
-    }catch{}finally{clearTimeout(timer)}
-    throw Object.assign(Error('任务已取消或连接超时，执行结果尚未确认，请核对画布'),{code:'UNKNOWN_RESULT'})
-  }
-  try{result=await execute(verify)}catch(e){result={error:e.message}}
-  await send('ack',{...owner,result})
-}
 const filename=path=>path.split(/[\\/]/).pop()
 const maxRecent=12, maxThumbnail=24*1024
 function defaultName(){
@@ -44,7 +20,7 @@ function thumbnail(doc){
 function recentWorks(items){
   const recent=[]
   for(const item of Array.isArray(items)?items:[]){
-    const path=typeof item==='string'?item:item?.path
+    const path=item?.path
     if(typeof path!=='string'||!path||path.length>4096||recent.some(r=>r.path===path))continue
     let svg=''
     if(typeof item.thumbnail==='string' && item.thumbnail.length<=maxThumbnail && item.thumbnail){
@@ -81,6 +57,7 @@ function patch(o,{id,groupId,...changes}){return {...o,...changes}}
 
 // Timers and wall clock are injectable so tests can advance autosave explicitly.
 export function createDrawingModel(sid,{
+  backend, savedState,
   schedule=(fn,ms)=>setTimeout(fn,ms),
   cancel=id=>clearTimeout(id),
   clock=()=>Date.now(),
@@ -98,42 +75,42 @@ export function createDrawingModel(sid,{
   const listeners=new Set()
   function set(values){s={...s,...values,canUndo:cursor>0,canRedo:cursor+1<history.length};listeners.forEach(f=>f())}
   function sub(f){listeners.add(f);return ()=>listeners.delete(f)}
-  let storageKey
-  try{
-    const key='dsh-drawing-tab-owner', owner=sessionStorage.getItem(key)||token()
-    sessionStorage.setItem(key,owner)
-    storageKey='dsh-drawing:'+ [location.pathname,sid,owner].map(encodeURIComponent).join(':')
-    const saved=JSON.parse(localStorage.getItem(storageKey)||'null')
-    if(saved){
-      const path=saved.path||'', displayName=filename(path)||saved.displayName||s.displayName
-      doc=restoreGroups(saved.document)
-      history=[doc]
-      restored=!!saved.dirty
-      set({path,input:path,displayName,fileVersion:saved.fileVersion??'',dirty:restored,saveConflict:!!saved.saveConflict,
-        revision:Math.max(doc.version||0,saved.revision||0),recent:recentWorks(saved.recent),
-        status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
-    }
-  }catch{set({storageError:'本地草稿读取失败，当前画布仍可使用'})}
-  function stash(){
-    if(!storageKey)return
-    try{
-      const {path,displayName,fileVersion,dirty,saveConflict,recent,revision}=s
-      localStorage.setItem(storageKey,JSON.stringify({document:doc,path,displayName,fileVersion,dirty,saveConflict,recent,revision,generation}))
-      if(s.storageError)set({storageError:''})
-    }catch{set({storageError:'本地草稿保存失败，修改仍保留在当前页面，请保存到工作区'})}
+  function recover(saved){
+    const path=saved.path||''
+    doc=restoreGroups(saved.document)
+    generation=saved.generation
+    history=saved.frames.map(frame=>({...frame,objects:frame.objects.map(i=>saved.shapes[i])}))
+    cursor=saved.cursor
+    history[cursor]=doc
+    restored=!!saved.dirty
+    set({path,generation,displayName:filename(path)||saved.displayName||s.displayName,fileVersion:saved.fileVersion??'',
+      dirty:restored,saveConflict:!!saved.saveConflict,revision:doc.version,recent:recentWorks(saved.recent),
+      status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
   }
+  function dump(){
+    const {path,displayName,fileVersion,dirty,saveConflict,recent}=s
+    const record={document:doc,path,displayName,fileVersion,dirty,saveConflict,recent,generation}
+    const shapes=[],indices=new Map()
+    const frames=history.map(frame=>({...frame,objects:frame.objects.map(o=>{
+      if(!indices.has(o)){indices.set(o,shapes.length);shapes.push(o)}
+      return indices.get(o)
+    })}))
+    Object.assign(record,{frames,shapes,cursor})
+    return record
+  }
+  if(savedState)recover(savedState)
   function remember(path,snapshot){
     const item={path,name:filename(path),thumbnail:thumbnail(snapshot)}
     set({recent:[item,...s.recent.filter(r=>r.path!==path)].slice(0,maxRecent)})
-    stash()
   }
   function autosave(delay=700){
     cancel(timer)
     if(s.aiWriteLock)return
-    if(restored||!s.dirty)return
+    if(restored||!s.dirty||s.saveConflict)return
     timer=schedule(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},delay)
   }
   async function call(action,data={}){
+    if(backend)return backend.call(action,data)
     const r=await fetch('/dsh-drawing',{method:'POST',headers:{'Content-Type':'application/json','X-DSH-Drawing':'1'},body:JSON.stringify({sessionId:sid,action,...data})})
     if(!r.ok)throw Error('绘画连接失败')
     const v=await r.json()
@@ -143,7 +120,7 @@ export function createDrawingModel(sid,{
   function change(next){
     doc={...next,version:s.revision+1}
     set({dirty:true,revision:doc.version,status:'未保存',changedIds:[]})
-    stash();autosave()
+    autosave()
   }
   function withoutTurn(base,ai,hand){
     const current=new Map(hand.objects.map(o=>[o.id,o]))
@@ -247,7 +224,7 @@ export function createDrawingModel(sid,{
           e.code='SAVE_CONFLICT'
           set({dirty:true,saveConflict:true,status:'保存冲突'})
         }else set({status:(manual?'保存失败：':'自动保存失败：')+e.message})
-        stash();throw e
+        throw e
       }
       finally{set({busy:false})}
     })
@@ -263,7 +240,6 @@ export function createDrawingModel(sid,{
     set({path,generation,viewCommand:null,input:path,displayName:filename(path)||defaultName(),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
       preview:null,erasePreview:null,changedIds:[],aiStatus:'',aiNotice:'',aiWriteLock:false,status:path?'已打开工作区作品':'已新建画布'})
     if(path)remember(path,doc)
-    else stash()
   }
   async function newDocument(){
     if(s.aiWriteLock){set({status:'请先停止 AI 绘画，再新建画布'});return false}
@@ -323,7 +299,7 @@ export function createDrawingModel(sid,{
     if(!visible)for(const turn of turns.values()){
       if(turn.active&&turn.generation===generation)turn.hidden=true
     }
-    if(s.visible!==visible){set({visible});stash();void view().catch(()=>{})}
+    if(s.visible!==visible){set({visible});void view().catch(()=>{})}
   }
   function beginHand(){
     handDepth++
@@ -371,6 +347,7 @@ export function createDrawingModel(sid,{
     // DSH has one active turn per session. The panel may miss an old
     // active:false between polls, so a newly seen turn ends every older
     // active turn and releases any edit lock they still held.
+    if(!known&&turns.size>100)for(const [key,item] of turns)if(!item.active)turns.delete(key)
     if(!known)for(const previous of turns.values())
       if(previous!==turn&&previous.generation===generation&&previous.active){
         previous.active=false
@@ -470,7 +447,7 @@ export function createDrawingModel(sid,{
     }
     if(a.action==='state'||a.action==='read'){
       const before=doc,viewId=generation
-      const observation=await observeDrawing(before,a)
+      const observation=await (backend?.observe??observeDrawing)(before,a)
       if(!active()||doc!==before||viewId!==generation)
         throw Object.assign(Error('观察期间画布发生变化'),{code:'CANVAS_CHANGED'})
       return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,...observation}
@@ -486,6 +463,7 @@ export function createDrawingModel(sid,{
     }
     if(a.action==='export'){
       const original=doc
+      if(backend)return backend.export(doc,s.displayName,a.format)
       await exportDrawing(doc,s.displayName,a.format,()=>active()&&doc===original)
       return {format:a.format,downloadStarted:true}
     }
@@ -559,7 +537,7 @@ export function createDrawingModel(sid,{
         }
       }
       const data=await execute(args,job.turn??{},runActive,verify,turn,acquire)
-      if(action==='state'){
+      if(!backend&&action==='state'){
         // client.js dispatches openTabIn from the completed job's action.
         // A collapsed sidebar stays mounted and sends no close notification.
         // Once this turn has used the visible canvas, observe without refocusing.
@@ -583,6 +561,21 @@ export function createDrawingModel(sid,{
       operationBusy=false
     }
   }
-  const api={get doc(){return doc},get s(){return s},set,sub,call,commit:(next,source='user')=>commit(next,source==='pen'?'pen':'user'),updateObject,editText:(id,text,revision=s.revision)=>updateObject(id,{text},revision),undo:()=>undo(),redo:()=>redo(),save,saveAs:path=>save(path,true,undefined,undefined,false,undefined,true),newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,beginHand,endHand,syncTurn,stopTurn,stopAI}
+  async function dispose(){
+    cancel(timer)
+    for(const t of turns.values()){t.active=false;releaseTurn(t)}
+    cancel(timer)
+    await io
+    cancel(timer)
+    listeners.clear()
+  }
+  function restoreInput(candidate){
+    const {document,path,displayName,fileVersion,saveConflict}=candidate
+    validateDocument(document)
+    const next={...document,version:s.revision+1}
+    recover({document:next,path,displayName,fileVersion,saveConflict,recent:s.recent,dirty:true,
+      generation:token(),frames:[{...next,objects:next.objects.map((_,i)=>i)}],shapes:next.objects,cursor:0})
+  }
+  const api={dump,restoreInput,dispose,get doc(){return doc},get s(){return s},set,sub,call,commit:(next,source='user')=>commit(next,source==='pen'?'pen':'user'),updateObject,editText:(id,text,revision=s.revision)=>updateObject(id,{text},revision),undo:()=>undo(),redo:()=>redo(),save,saveAs:path=>save(path,true,undefined,undefined,false,undefined,true),newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,beginHand,endHand,syncTurn,stopTurn,stopAI}
   return api
 }

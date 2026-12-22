@@ -150,8 +150,6 @@ test('observing never mutates the document or its objects',async()=>{
 })
 
 test('state/read expose the compact contract and explicit full geometry without mutation',async()=>{
- const store=new Map(),storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)}
- for(const key of ['sessionStorage','localStorage'])Object.defineProperty(globalThis,key,{value:storage,configurable:true})
  globalThis.location={pathname:'/observe-state'}
  globalThis.fetch=async(_,options)=>{const req=JSON.parse(options.body);return {ok:true,json:async()=>req.action==='save'?{version:'1'}:{}}}
  const {createDrawingModel}=await import('./state.mjs'),m=createDrawingModel('observe-state')

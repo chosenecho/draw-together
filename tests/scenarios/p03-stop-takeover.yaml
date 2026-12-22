@@ -26,23 +26,19 @@ steps:
           action: draw
           objects:
             - {type: circle, x: 250, y: 300, r: 55, fill: '#16a34a', stroke: '#14532d', strokeWidth: 8}
-      - delay_ms: 1200
+      - hold: true
         tool: drawing_canvas
         args:
           action: draw
           objects:
             - {type: circle, x: 520, y: 280, r: 55, fill: '#16a34a', stroke: '#14532d', strokeWidth: 8}
     interrupts:
-      - when: {calls: 2, result: complete}
-        do:
-          - {hold_poll: true}
       - when: {calls: 3, result: pending}
         do:
-          - {wait_held: 5000}
           - {click: {role: button, name: 停止}}
           - {click: {role: button, name: 画笔}}
           - {drag: {role: img, name: 绘画画布, from: [0.35, 0.65], to: [0.65, 0.68]}}
-          - {release_poll: true}
+          - {release_tool: true}
     expect:
       allow_tool_errors: true
       tools:

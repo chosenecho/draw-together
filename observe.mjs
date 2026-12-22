@@ -82,7 +82,7 @@ export function paginate(items,offset=0,limit,budget=OBSERVE_BUDGET){
 async function render(cache,region,labels,items){
   const key=JSON.stringify([region,labels?items.map(o=>o.label):null])
   if(cache.key===key)return cache.image
-  const [,,w,h]=region,scale=1280/Math.max(w,h)
+  const [,,w,h]=region,scale=labels===null?1:1280/Math.max(w,h)
   const canvas=document.createElement('canvas')
   canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale))
   const svg=cache.svg.cloneNode(true)
@@ -94,7 +94,8 @@ async function render(cache,region,labels,items){
     const img=new Image()
     img.src=url
     await img.decode()
-    const ctx=canvas.getContext('2d')
+    // Read back every frame as PNG. Keep preview rasterization on the CPU.
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
     ctx.drawImage(img,0,0)
     if(labels)mark(ctx,items,region)
@@ -102,6 +103,11 @@ async function render(cache,region,labels,items){
     cache.key=key;cache.image=image
     return image
   }finally{URL.revokeObjectURL(url)}
+}
+
+export async function png(doc){
+  if(doc.width*doc.height>32000000)throw Error('PNG 导出超过 3200 万像素限制')
+  return render(measure(doc),[0,0,doc.width,doc.height],null,[])
 }
 
 export async function observeDrawing(doc,args,budget=OBSERVE_BUDGET){
@@ -119,6 +125,6 @@ export async function observeDrawing(doc,args,budget=OBSERVE_BUDGET){
     items.push(summary?{id:o.id,type:o.type,label:i+1,bounds}:editableObject(o,i+1,bounds))
   })
   const page=paginate(items,args.offset??0,args.limit??undefined,budget)
-  const image=await render(cached,region,args.labels,items)
+  const image=await render(cached,region,!!args.labels,items)
   return { ...image, width, height, version:doc.version??0, region, ...page }
 }

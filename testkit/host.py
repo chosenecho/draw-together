@@ -15,7 +15,7 @@ from pathlib import Path
 import runtime
 from config import KIT, plugin_repo
 
-KEEP_ENV = {'SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+KEEP_ENV = {'DSH_DRAWING_CHROMIUM', 'SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
             'SYSTEMDRIVE', 'OS', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'LANG'}
 TOKEN = re.compile(r'http://127\.0\.0\.1:(\d+)/\?token=([\w-]+)')
 

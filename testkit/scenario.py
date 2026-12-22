@@ -266,12 +266,15 @@ class Session:
                     matched = calls[-1].get('result') is None
                 if matched:
                     for action in item.get('do', []):
-                        self._do(page, host, action)
+                        if action.get('release_tool'):
+                            model.release_tool.set()
+                        else:
+                            self._do(page, host, action)
                     item['_done'] = True
             page.wait_for_timeout(100)
             if model.errors:
                 raise StepFailed('model server: ' + model.errors[0])
-            if FAILED_TURN.search(page.locator('main').inner_text() if page.locator('main').count() else ''):
+            if FAILED_TURN.search('\n'.join(page.locator('main').all_inner_texts())):
                 raise StepFailed('host reported a failed turn')
             if model.turn in model.finished and send.count() and send.first.is_visible():
                 if missed := [item.get('when') for item in pending if not item['_done']]:
@@ -283,50 +286,6 @@ class Session:
     def _do(self, page, host, action):
         if 'click' in action:
             role_locator(page, action['click']).first.click()
-        elif 'hold_poll' in action:
-            if action['hold_poll'] is not True:
-                raise StepFailed('hold_poll must be true')
-            page.evaluate('''() => {
-                if (!window.__ttOriginalFetch) {
-                    window.__ttOriginalFetch = window.fetch.bind(window);
-                    window.__ttHeldPolls = [];
-                    window.__ttHoldPolls = 0;
-                    window.fetch = async (...args) => {
-                        const input = args[0];
-                        const init = args[1] || {};
-                        const url = typeof input === 'string' ? input : input && input.url || '';
-                        let action = '';
-                        try {
-                            const raw = typeof init.body === 'string' ? init.body : input && input.body;
-                            action = JSON.parse(raw || '{}').action || '';
-                        } catch {}
-                        if (url.includes('/dsh-drawing') && action === 'poll' && window.__ttHoldPolls > 0) {
-                            window.__ttHoldPolls -= 1;
-                            await new Promise((resolve) => window.__ttHeldPolls.push(resolve));
-                        }
-                        return window.__ttOriginalFetch(...args);
-                    };
-                }
-                window.__ttHoldPolls += 1;
-            }''')
-        elif 'wait_held' in action:
-            deadline = time.monotonic() + int(action['wait_held']) / 1000
-            while time.monotonic() < deadline:
-                if page.evaluate('() => (window.__ttHeldPolls || []).length > 0'):
-                    break
-                page.wait_for_timeout(50)
-            else:
-                raise Unverified('required poll window was not observed')
-        elif 'release_poll' in action:
-            if action['release_poll'] is not True:
-                raise StepFailed('release_poll must be true')
-            if not page.evaluate('''() => {
-                const held = window.__ttHeldPolls || [];
-                const release = held.shift();
-                if (release) release();
-                return Boolean(release);
-            }'''):
-                raise StepFailed('no held drawing poll')
         elif 'drag' in action:
             spec = action['drag']
             box = role_locator(page, spec).first.bounding_box()

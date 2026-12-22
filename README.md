@@ -2,6 +2,8 @@
 
 <h1 align="center">一起画画 · dsh-drawing</h1>
 
+**升级至 0.4.0 前，请先保存未完成的作品。** 需要 DeepSeek Harness 0.3.0-rc.4 或更高版本。旧版内部草稿和撤销记录不会迁移，已保存的 SVG 文件可继续打开。 画布预览需要宿主能找到 Chrome、Edge 或 Chromium。
+
 <p align="center"><strong>用一句话开画，也可以直接接手修改。</strong><br>Draw Together</p>
 
 <p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Try Together</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
@@ -47,6 +49,8 @@
 开发设计见[产品需求](docs/PRD.md)、[架构](docs/architecture.md)、[界面](docs/ui-design.md)和[测试与验收](docs/testing.md)。第五阶段结果见[验收记录](docs/acceptance-phase5.md)。
 
 ## 兼容性与限制
+
+本版只恢复本版保存的会话和本地输入。原有工作区 SVG 文件可正常打开和编辑。多窗口中断时，可通过「找回草稿」逐份核对未确认的输入。
 
 面向 Harness Web profile，Node.js 24+。离线测试和构建不代表真实模型审美质量或所有宿主交互均已验证。
 

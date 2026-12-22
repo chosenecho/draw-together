@@ -1,22 +1,24 @@
 {
   "icon": "./icons/icon.png",
   "name": "dsh-drawing",
-  "version": "0.3.6",
+  "version": "0.4.0",
   "type": "module",
   "private": false,
   "scripts": {
-    "build": "esbuild client.js --bundle --outfile=bundle.js",
+    "build": "esbuild client.js --bundle --minify --outfile=bundle.js && esbuild service.ts --target=node20 --format=esm --outfile=service.mjs && esbuild observe.mjs --bundle --global-name=Observe --outfile=observe.js",
     "test": "node --test *.test.mjs",
     "check": "node testkit/check_plugin.mjs .",
     "test:host": "python -B testkit/tt.py test"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.4",
     "esbuild": "0.27.2"
   },
   "exports": {
-    ".": "./index.mjs",
+    ".": "./service.mjs",
     "./client": "./bundle.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./typert": "./wire.mjs"
   },
   "dsh": {
     "client": {
@@ -24,7 +26,8 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-remote-access"
       ]
     },
     "bundle": {
@@ -33,7 +36,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": ">=0.3.0-rc.3"
+    "dsh": ">=0.3.0-rc.4"
   },
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",
@@ -47,6 +50,19 @@
     "observe.mjs",
     "state.mjs",
     "ui.mjs",
-    "bundle.js"
+    "bundle.js",
+    "service.mjs",
+    "wire.mjs",
+    "host.mjs",
+    "renderer.mjs",
+    "observe.js"
+  ],
+  "dependencies": {
+    "playwright-core": "1.58.2",
+    "zod": "4.6.6"
+  },
+  "bundleDependencies": [
+    "zod",
+    "playwright-core"
   ]
 }
