@@ -1,0 +1,55 @@
+id: drawing-P04-save-conflict
+level: L3
+title: 磁盘文件变化后保留本地修改并另存
+plugins: [drawing]
+covers: [P04, DR-06]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 打开画布。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 画一个蓝圆并保存到 drawings/p04-conflict.svg。
+    script:
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 420, y: 320, r: 110, stroke: '#1d4ed8', fill: '#bfdbfe', strokeWidth: 6}
+      - {tool: drawing_canvas, args: {action: save, path: drawings/p04-conflict.svg}}
+    expect:
+      files:
+        drawings/p04-conflict.svg:
+          exists: true
+          contains: ['#1d4ed8']
+  - do:
+      - write_file:
+          path: drawings/p04-conflict.svg
+          content: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect id="external" x="0" y="0" width="1200" height="800" fill="#fef3c7"/></svg>'
+    expect:
+      files:
+        drawings/p04-conflict.svg:
+          contains: ['id="external"']
+  - do:
+      - {drag: {role: img, name: 绘画画布, from: [0.18, 0.55], to: [0.62, 0.72]}}
+      - {wait: 1200}
+    expect:
+      ui:
+        - {text: 保存冲突，本地修改仍在}
+      files:
+        drawings/p04-conflict.svg:
+          contains: ['id="external"']
+  - do:
+      - {click: {role: button, name: 另存为}}
+      - {fill: {role: textbox, name: 另存为, value: drawings/p04-conflict-copy.svg}}
+      - {click: {role: button, name: 保存, within: {role: dialog, name: 另存为}}}
+    expect:
+      unchanged: [drawings/p04-conflict.svg]
+      ui:
+        - {role: status, name: 已保存到工作区}
+      files:
+        drawings/p04-conflict-copy.svg:
+          exists: true
+          contains: ['#1d4ed8', '<path']

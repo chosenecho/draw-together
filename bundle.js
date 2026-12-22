@@ -5,6 +5,43 @@
   function createDocument() {
     return { width: 1200, height: 800, objects: [], version: 0 };
   }
+  function validPath(path) {
+    if (typeof path !== "string" || path.length > 5e4 || !/^[ \t\r\n]*[Mm]/.test(path)) return false;
+    const arity = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 };
+    const number2 = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/y;
+    let i = 0;
+    function whitespace() {
+      while (i < path.length && /[ \t\r\n]/.test(path[i])) i++;
+    }
+    whitespace();
+    while (i < path.length) {
+      const command = path[i++].toLowerCase();
+      if (!Object.hasOwn(arity, command)) return false;
+      whitespace();
+      if (command === "z") continue;
+      let first = true;
+      do {
+        for (let j = 0; j < arity[command]; j++) {
+          if (!first && path[i] === ",") {
+            i++;
+            whitespace();
+          }
+          first = false;
+          if (command === "a" && (j === 3 || j === 4)) {
+            if (path[i] !== "0" && path[i] !== "1") return false;
+            i++;
+          } else {
+            number2.lastIndex = i;
+            const token2 = number2.exec(path);
+            if (!token2 || !Number.isFinite(Number(token2[0]))) return false;
+            i = number2.lastIndex;
+          }
+          whitespace();
+        }
+      } while (i < path.length && !/[a-z]/i.test(path[i]));
+    }
+    return true;
+  }
   function validateDocument(doc) {
     if (!doc || !Number.isInteger(doc.width) || !Number.isInteger(doc.height) || doc.width < 100 || doc.height < 100 || doc.width > 1e4 || doc.height > 1e4 || !Array.isArray(doc.objects) || doc.objects.length > LIMIT) throw Error("\u753B\u5E03\u6570\u636E\u65E0\u6548");
     const ids = /* @__PURE__ */ new Set();
@@ -31,7 +68,7 @@
           prior = stop.offset;
         }
       }
-      if (o.type === "path" && (typeof o.d !== "string" || o.d.length > 5e4 || !/^\s*[Mm]\s*[+\-.\d]/.test(o.d) || /[\v\f]/.test(o.d) || !/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(o.d))) throw Error("\u81EA\u7531\u7EBF\u6761\u65E0\u6548");
+      if (o.type === "path" && !validPath(o.d)) throw Error("\u81EA\u7531\u7EBF\u6761\u65E0\u6548");
       if (o.type === "text" && (typeof o.text !== "string" || o.text.length > 1e4 || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(o.text))) throw Error("\u6587\u5B57\u5BF9\u8C61\u65E0\u6548");
     }
     return doc;
@@ -168,6 +205,623 @@
     return validateDocument(doc);
   }
 
+  // ui.mjs
+  function createDrawingUI(React, model, show, insertInstruction, { Button, Input, Menu, Modal, Tooltip }) {
+    const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = React;
+    const uid = () => crypto.randomUUID();
+    const icons = { pen: "M3 15L13 5l4 4L7 19H3zM11 7l4 4", erase: "M2.5 13l8-9 7 7-8 9h-2zM6.5 8.5l7 7", shape: "M4 6h12v12H4z", text: "M3 5h14M10 5v14M7 19h6", undo: "M7 5L3 9l4 4M3 9h8a6 6 0 010 12", redo: "M13 5l4 4-4 4M17 9H9a6 6 0 000 12", pan: "M8 11.5V6.5a1 1 0 012 0v5-7a1 1 0 012 0v7-6a1 1 0 012 0v6-3a1 1 0 012 0v7l-3 5H9l-5-7a1 1 0 012-1z", file: "M4 10.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3m6 0a1.5 1.5 0 110 3 1.5 1.5 0 010-3m6 0a1.5 1.5 0 110 3 1.5 1.5 0 010-3", fit: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" };
+    const icon = (name) => h("svg", { width: 16, height: 16, viewBox: "0 0 20 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: icons[name] || icons.shape }));
+    const css = ".dsh-drawing{display:flex;flex-direction:column;height:100%;min-width:0;position:relative;color:var(--dsw-alias-label-primary,currentColor);font-size:13px;line-height:1.4;--dd-focus:var(--dsw-alias-link,#2563eb);container-type:inline-size;overflow:hidden}.dsh-drawing *{box-sizing:border-box}.dsh-drawing button,.dsh-drawing input{font:inherit;color:inherit}.dsh-drawing button{height:32px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:transparent;padding:0 8px;cursor:pointer}.dsh-drawing button:hover{background:color-mix(in srgb,currentColor 10%,transparent)}.dsh-drawing button:focus-visible,.dsh-drawing input:focus-visible{outline:2px solid var(--dsw-alias-link,#2563eb);outline-offset:2px}.dsh-drawing button[aria-pressed=true]{background:color-mix(in srgb,var(--dsw-alias-link,#2563eb) 16%,transparent)}.dd-toolbar,.dd-properties{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);flex-wrap:wrap}.dd-group,.dd-file,.dd-colors,.dd-zoom{display:flex;align-items:center;gap:4px}.dd-file{margin-left:auto;gap:6px}.dd-toolbar button{width:36px;height:36px;padding:0}.dd-toolbar .dd-file>button:first-child{width:auto;height:36px;padding:0 16px}.dd-toolbar .dd-file button[aria-haspopup=menu]{width:36px;height:36px;padding:0;display:grid;place-items:center}.dd-toolbar .dd-file button[aria-haspopup=menu] svg{display:block;width:18px;height:18px}.dd-properties{min-height:40px;overflow:auto}.dd-properties input[type=color]{width:28px;height:28px;padding:2px;border:1px solid currentColor;border-radius:6px}.dd-properties input[type=range]{width:100px;accent-color:var(--dsw-alias-link,#2563eb)}.dd-swatch{width:22px!important;height:22px!important;padding:0!important;border-radius:50%!important}.dd-workspace{position:relative;flex:1;min-height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:color-mix(in srgb,currentColor 5%,transparent);touch-action:none}.dd-workspace>svg{box-shadow:0 2px 8px #0002}.dd-empty{position:absolute;left:calc(50% + var(--dd-view-x,0px));top:calc(50% + var(--dd-view-y,0px));transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;gap:8px;width:max-content;max-width:min(90%,480px);text-align:center;color:var(--dsw-alias-label-secondary,#686868);font-size:14px;line-height:1.5;pointer-events:none;user-select:none}.dd-empty svg{width:18px;height:18px;flex:0 0 auto}.dd-pop button{display:flex;justify-content:flex-start;align-items:center;gap:8px;width:100%;text-align:left;border:0}.dd-pop hr{border:0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}.dd-muted{opacity:.65;padding:4px 8px}.dd-recent img{object-fit:contain;background:#fff}.dd-notice{position:absolute;z-index:4;left:8px;bottom:38px;display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--dsw-alias-button-floating-fill,#fff);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;box-shadow:0 5px 18px #0002}.dd-notice{left:auto;right:8px}.dsh-drawing footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;padding:4px 8px;font-size:12px;opacity:.85}.dd-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#0003}.dd-dialog{width:min(360px,calc(100% - 24px));padding:16px;border-radius:10px;background:var(--dsw-alias-button-floating-fill,#fff);box-shadow:0 16px 40px #0005}.dd-dialog h2{font-size:15px;margin:0 0 12px}.dd-dialog input{width:100%;height:34px;padding:6px 8px;border:1px solid currentColor;border-radius:6px;background:transparent}.dd-dialog-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:14px}.dd-recent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-pop .dd-recent{height:46px}.dd-properties label{display:flex;align-items:center;gap:6px}.dd-zoom{flex-shrink:0}.dd-zoom button{height:27px}@container(max-width:420px){.dd-zoom button{padding:0 3px}.dd-properties{gap:4px}.dd-toolbar{gap:4px}.dd-toolbar button{width:29px;height:32px}.dd-toolbar .dd-file button[aria-haspopup=menu]{width:36px;height:36px}.dd-empty{font-size:12px;width:min(90%,360px)}}";
+    const theme = `
+.dsh-drawing button:not(.dd-swatch){font:inherit;border-radius:9px;cursor:pointer;color:inherit;border:0;background:transparent}
+.dsh-drawing button:not(.dd-swatch):enabled:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-drawing button:disabled{cursor:default;opacity:.5}
+.dsh-drawing :is(button,input):focus-visible{outline:2px solid var(--dsw-alias-label-secondary);outline-offset:-2px}
+.dsh-drawing .dd-dialog input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;padding:8px 12px;width:100%;height:40px}
+.dsh-drawing :is(.dd-file>button:first-child,.dd-dialog-actions button:last-child):not(.dd-swatch){background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-inverted);padding:0 16px;min-height:36px;font-weight:500}
+
+.dd-pop{min-width:180px;max-width:min(340px,90vw)}
+.dd-pop button[aria-pressed=true],.dd-grid button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-active)}
+.dd-card[role=dialog]{padding:20px;max-height:100%;overflow:auto}
+.dd-card.dd-gallery-card[role=dialog]{width:min(596px,100%)}
+.dd-card h2{font-size:15px;margin:0 0 12px}
+.dd-card label{display:grid;gap:8px}
+.dd-gallery{display:flex;flex-direction:column;gap:14px;overflow:auto}
+.dd-gallery h2,.dd-gallery input{margin:0}
+.dd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:6px;overflow:auto;max-height:420px;min-height:112px}
+.dd-gallery .dd-grid button{display:grid;height:auto;padding:8px;gap:5px;text-align:left;min-width:0;grid-template-columns:minmax(0,1fr)}
+.dd-grid span,.dd-grid small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dd-grid small{color:var(--dsw-alias-label-secondary);font-size:11px}
+.dd-thumbnail{aspect-ratio:3/2;display:grid;place-items:center;background:white;border-radius:6px;color:#666}
+.dd-thumbnail img{width:100%;height:100%;object-fit:contain;min-height:0}
+.dd-backdrop{background:var(--dsw-alias-bg-mask-1)}.dd-dialog label{display:block;font-weight:500}.dd-dialog input{margin-top:8px}.dd-dialog p{line-height:1.5;font-size:13px;overflow-wrap:anywhere}.dd-error{color:var(--dsw-alias-state-error-primary)}.dd-dialog input[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}.dsh-drawing{background:var(--dsw-alias-bg-base)}
+.dsh-drawing button[aria-pressed=true]:not(.dd-swatch){background:var(--dsw-alias-interactive-bg-active);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
+.dsh-drawing .dd-toolbar .dd-group button{display:grid;place-items:center;padding:0}
+.dd-toolbar,.dd-properties{border-color:var(--dsw-alias-border-l1);padding:8px}
+.dd-toolbar .dd-group+.dd-group{border-left:1px solid var(--dsw-alias-border-l1);padding-left:6px}
+.dd-workspace{background:var(--dsw-alias-bg-layer-1)}
+.dd-empty{color:#686868;font-size:14px;line-height:1.55;text-wrap:balance}
+.dd-empty svg{width:18px;height:18px}
+.dd-dialog,.dd-notice{border:1px solid var(--dsw-alias-border-l1);border-radius:14px;box-shadow:var(--dsw-elevation-panel)}
+.dsh-drawing footer{color:var(--dsw-alias-label-secondary);opacity:1;flex-wrap:wrap}
+@container(max-width:420px){.dd-empty{font-size:12px}}
+`;
+    function Preview({ m, path }) {
+      const ref = useRef(null), [src, setSrc] = useState("");
+      useEffect(() => {
+        let active = true;
+        const observer = new IntersectionObserver(([entry]) => {
+          if (!entry.isIntersecting) return;
+          observer.disconnect();
+          m.call("load", { path }).then(({ document: document2 }) => {
+            if (active) setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(toSVG(document2)));
+          }).catch(() => {
+            if (active) setSrc(null);
+          });
+        }, { rootMargin: "80px" });
+        observer.observe(ref.current);
+        return () => {
+          active = false;
+          observer.disconnect();
+        };
+      }, [m, path]);
+      return h("span", { ref, className: "dd-thumbnail" }, src ? h("img", { alt: "", src }) : src === null ? "\u9884\u89C8\u4E0D\u53EF\u7528" : "");
+    }
+    function Gallery({ m, close, busy, open, error }) {
+      const [items, setItems] = useState(null), [query, setQuery] = useState(""), [selected, select] = useState("");
+      const [failure, setFailure] = useState(""), [refresh, reload] = useState(0);
+      useEffect(() => {
+        let active = true;
+        setFailure("");
+        setItems(null);
+        select("");
+        m.call("list").then((data) => {
+          if (active) setItems(data);
+        }).catch((e) => {
+          if (active) setFailure(e.message);
+        });
+        return () => {
+          active = false;
+        };
+      }, [m, refresh]);
+      const matches = items?.works.filter((w) => w.path.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+      return h(
+        Modal,
+        { open: true, headless: true, title: "\u6253\u5F00\u4F5C\u54C1", className: "dd-card dd-gallery-card", onClose: close },
+        h(
+          "div",
+          { className: "dd-gallery" },
+          h("h2", null, "\u6253\u5F00\u4F5C\u54C1"),
+          h(Input, { "data-modal-autofocus": true, type: "search", "aria-label": "\u641C\u7D22\u4F5C\u54C1", placeholder: "\u641C\u7D22\u4F5C\u54C1", value: query, disabled: busy, onChange: (e) => {
+            setQuery(e.target.value);
+            select("");
+          } }),
+          failure ? h("div", { role: "alert", className: "dd-error" }, failure, h(Button, { onClick: () => reload(refresh + 1) }, "\u91CD\u65B0\u52A0\u8F7D")) : !matches.length ? h("p", { role: "status", className: "dd-muted" }, !items ? "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\u2026" : query ? "\u6CA1\u6709\u5339\u914D\u7684\u4F5C\u54C1" : "\u5DE5\u4F5C\u533A\u6682\u65E0\u53EF\u7F16\u8F91\u7684\u4F5C\u54C1") : h("div", { className: "dd-grid" }, matches.map(({ path, modified }) => {
+            const parts = path.split("/"), name = parts.pop().slice(0, -4);
+            return h(
+              Button,
+              {
+                key: path,
+                type: "button",
+                title: path,
+                "aria-pressed": selected === path,
+                disabled: busy,
+                onClick: () => select(path),
+                onDoubleClick: () => open(path),
+                onKeyDown: (e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    open(path);
+                  }
+                }
+              },
+              h(Preview, { path, m }),
+              h("span", null, name),
+              h("small", null, parts.join("/") || "\u5DE5\u4F5C\u533A", modified != null ? " \xB7 " + new Date(modified).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "")
+            );
+          })),
+          items?.skipped > 0 && h("small", { className: "dd-muted" }, "\u6709 " + items.skipped + " \u4E2A SVG \u65E0\u6CD5\u8BFB\u53D6\u6216\u7F16\u8F91"),
+          error && h("div", { className: "dd-error", role: "alert" }, error),
+          h("div", { className: "dd-dialog-actions" }, h(Button, { onClick: close, disabled: busy }, "\u53D6\u6D88"), h(Button, { variant: "primary", disabled: busy || !selected, onClick: () => open(selected) }, busy ? "\u6253\u5F00\u4E2D\u2026" : "\u6253\u5F00"))
+        )
+      );
+    }
+    function Body({ sessionId, inputActions }) {
+      const m = model(sessionId), s = useSyncExternalStore(m.sub, () => m.s), host = useRef(), root = useRef(), drag = useRef(), popup = useRef(), input = useRef(), returnTo = useRef();
+      const [discard, setDiscard] = useState(null), [menu, setMenu] = useState(""), [dialog, setDialog] = useState(null), [view, setView] = useState({ scale: null, x: 0, y: 0 }), [colors, setColors] = useState(s.recentColors ?? ["#2463eb", "#111827", "#ef4444", "#f59e0b", "#16a34a"]), [flash, setFlash] = useState([]), [size, setSize] = useState({ w: 700, h: 500 });
+      const doc = m.doc, fit = Math.max(0.05, Math.min(8, (size.w - 24) / doc.width, (size.h - 24) / doc.height)), scale = view.scale ?? fit;
+      const err = (e) => m.set({ status: e.message }), run = (fn) => {
+        try {
+          Promise.resolve(fn()).catch(err);
+        } catch (e) {
+          err(e);
+        }
+      };
+      useEffect(() => {
+        m.visibility(true);
+      }, [m]);
+      useEffect(() => {
+        void m.view().catch(() => {
+        });
+      }, [sessionId, s.revision, s.visible]);
+      useEffect(() => {
+        const el = host.current;
+        if (!el) return;
+        const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+        ro.observe(el);
+        return () => ro.disconnect();
+      }, []);
+      useEffect(() => {
+        const el = host.current;
+        if (!el) return;
+        const consume = (e) => e.preventDefault();
+        el.addEventListener("wheel", consume, { passive: false });
+        return () => el.removeEventListener("wheel", consume);
+      }, []);
+      useEffect(() => {
+        setView({ scale: null, x: 0, y: 0 });
+        return () => {
+          finishHand(drag.current);
+          drag.current = null;
+        };
+      }, [sessionId, s.generation]);
+      useEffect(() => {
+        const command = s.viewCommand;
+        if (!command) return;
+        const { zoom: zoom2, dx, dy, fit: fit2 } = command;
+        setView((v) => ({ scale: fit2 ? null : zoom2 ?? v.scale, x: (fit2 ? 0 : v.x) + dx, y: (fit2 ? 0 : v.y) + dy }));
+        m.set({ viewCommand: null });
+      }, [s.viewCommand]);
+      useEffect(() => {
+        if (!s.changedIds?.length) {
+          setFlash([]);
+          return;
+        }
+        setFlash(s.changedIds);
+        const t = setTimeout(() => setFlash([]), 1600);
+        return () => clearTimeout(t);
+      }, [s.changedIds]);
+      useEffect(() => {
+        if (!dialog?.title.includes("\u6587\u5B57")) return;
+        if (m.beginHand?.() === false) return;
+        return () => m.endHand?.();
+      }, [m, dialog?.title]);
+      useEffect(() => {
+        m.confirmDiscard = (message) => new Promise((resolve) => setDiscard({ message, resolve, locked: m.s.aiWriteLock }));
+        return () => {
+          delete m.confirmDiscard;
+        };
+      }, [m]);
+      useEffect(() => () => discard?.resolve(false), [discard]);
+      useEffect(() => {
+        if (discard) popup.current?.querySelector("button")?.focus();
+      }, [discard]);
+      useEffect(() => {
+        if (discard?.locked && !s.aiWriteLock) {
+          discard.resolve(false);
+          setDiscard(null);
+        }
+      }, [discard, s.aiWriteLock]);
+      const resolveDiscard = (value) => {
+        discard.resolve(value);
+        setDiscard(null);
+        requestAnimationFrame(() => input.current?.focus() || returnTo.current?.focus());
+      };
+      const close = () => {
+        if (dialog?.busy) return;
+        setMenu("");
+        setDialog(null);
+        requestAnimationFrame(() => returnTo.current?.focus());
+      };
+      function openMenu(name, e) {
+        returnTo.current = e.currentTarget;
+        setMenu(menu === name ? "" : name);
+      }
+      function ask(title, value, save, fill) {
+        setMenu("");
+        setDialog({ title, value, save, fill, revision: s.revision, generation: s.generation });
+      }
+      async function confirmDialog(e, path) {
+        e?.preventDefault();
+        if (dialog.busy || m.s.aiWriteLock) return;
+        const current = dialog, value = path ?? input.current.value.trim();
+        const fail = (error) => setDialog((d) => d?.save === current.save ? { ...d, busy: false, error } : d);
+        if (!value) {
+          fail("\u8BF7\u8F93\u5165" + (dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u8DEF\u5F84\u6216\u540D\u79F0"));
+          return;
+        }
+        if (dialog.revision !== m.s.revision || dialog.generation !== m.s.generation) {
+          fail("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u53D6\u6D88\u540E\u91CD\u65B0\u64CD\u4F5C");
+          return;
+        }
+        setDialog((d) => ({ ...d, busy: true, error: "" }));
+        try {
+          const result = await dialog.save(value, dialog.newColor);
+          if (result === false) {
+            fail(m.s.status || "\u672A\u5B8C\u6210\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u8BD5");
+            return;
+          }
+          setDialog((d) => {
+            if (d?.save === current.save) {
+              requestAnimationFrame(() => returnTo.current?.focus());
+              return null;
+            }
+            return d;
+          });
+        } catch (e2) {
+          fail(e2.message || "\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5");
+        }
+      }
+      function key(e) {
+        if (discard) {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            resolveDiscard(false);
+          }
+          if (e.key === "Tab") {
+            e.preventDefault();
+            const list = [...popup.current.querySelectorAll("button")];
+            list[(list.indexOf(document.activeElement) + 1) % list.length]?.focus();
+          }
+          return;
+        }
+        if (dialog || e.defaultPrevented) return;
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          cancel();
+          close();
+          return;
+        }
+        if (menu) return;
+        const target = e.target;
+        const inText = target?.matches?.("input,textarea") || target?.closest?.(".dd-dialog");
+        if (inText) return;
+        const modified = e.ctrlKey || e.metaKey;
+        if (modified && !e.altKey) {
+          const k = String(e.key || "").toLowerCase();
+          if (k === "s") {
+            e.preventDefault();
+            run(() => m.save());
+            return;
+          }
+          if (k === "+" || k === "=" || e.code === "numpadadd") {
+            e.preventDefault();
+            zoom(1.2);
+            return;
+          }
+          if (k === "-" || k === "_" || e.code === "numpadsubtract") {
+            e.preventDefault();
+            zoom(1 / 1.2);
+            return;
+          }
+          if (k === "0" || e.code === "digit0" || e.code === "numpad0") {
+            e.preventDefault();
+            setView({ scale: 1, x: 0, y: 0 });
+            return;
+          }
+          if (k === "z") {
+            e.preventDefault();
+            run(() => e.shiftKey ? m.redo() : m.undo());
+            return;
+          }
+        }
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!e.repeat) m.set({ spacePan: true });
+        }
+      }
+      function button(label, action, { glyph, active, disabled = false, allowDuringAI = false, ...extra } = {}) {
+        const control = h(Button, { type: "button", size: "sm", variant: glyph ? "toolbar" : "ghost", "aria-label": label, ...active !== void 0 ? { "aria-pressed": active } : {}, disabled: disabled || s.aiWriteLock && !allowDuringAI, onClick: action, ...extra }, glyph ? icon(glyph) : label);
+        return glyph ? h(Tooltip, { label, portal: true, side: glyph === "fit" ? "top" : "bottom" }, control) : control;
+      }
+      function tool(label, name, glyph, options = {}) {
+        return button(label, () => m.set({ tool: name }), { glyph, active: s.tool === name, ...options });
+      }
+      function point(e) {
+        const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(host.current.querySelector("[data-canvas]").getScreenCTM().inverse());
+        return { x: q.x, y: q.y };
+      }
+      function finishHand(d) {
+        if (d?.hand) {
+          d.hand = false;
+          m.endHand?.();
+        }
+      }
+      function cancel() {
+        const d = drag.current;
+        finishHand(d);
+        drag.current = null;
+        m.set({ preview: null, erasePreview: null });
+      }
+      function start(e) {
+        if (e.button !== 0 && e.button !== 1) return;
+        if (drag.current) return;
+        const p = point(e);
+        if (s.spacePan || s.tool === "pan" || e.button === 1) {
+          drag.current = { pan: true, client: { x: e.clientX, y: e.clientY }, view };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (s.aiWriteLock) return;
+        if (!e.target.closest("[data-canvas]")) return;
+        if (s.tool === "text") {
+          if (e.target.closest("text[data-id]")) return;
+          returnTo.current = e.currentTarget;
+          ask("\u6587\u5B57", "", (text) => m.commit({ ...m.doc, objects: [...m.doc.objects, { id: uid(), type: "text", x: p.x, y: p.y, text, fontSize: 28, stroke: "none", fill: s.color, strokeWidth: 0 }] }));
+          return;
+        }
+        try {
+          if (m.beginHand?.() === false) return;
+        } catch (e2) {
+          err(e2);
+          return;
+        }
+        const d = { p, onText: !!e.target.closest("text[data-id]"), id: uid(), pts: [p], revision: s.revision, generation: s.generation, tool: s.tool, objects: doc.objects, hand: true };
+        drag.current = d;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        if (d.tool === "erase") eraseAt(d, p);
+      }
+      function move(e) {
+        const d = drag.current;
+        if (!d) return;
+        if (d.pan) {
+          setView({ ...d.view, x: d.view.x + e.clientX - d.client.x, y: d.view.y + e.clientY - d.client.y });
+          return;
+        }
+        if (d.revision !== m.s.revision || d.generation !== m.s.generation) {
+          cancel();
+          err(Error("\u753B\u5E03\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C"));
+          return;
+        }
+        const p = point(e);
+        if (d.tool === "erase") {
+          eraseAt(d, p);
+          return;
+        }
+        const dx = p.x - d.p.x, dy = p.y - d.p.y;
+        d.delta = { dx, dy };
+        d.pts.push(p);
+        let o = { id: d.id, type: d.tool, x: d.p.x, y: d.p.y, stroke: s.color, fill: "none", strokeWidth: s.size };
+        if (d.tool === "circle") o.r = Math.hypot(dx, dy) || 1;
+        else if (d.tool === "rect") Object.assign(o, { x: Math.min(p.x, o.x), y: Math.min(p.y, o.y), width: Math.abs(dx) || 1, height: Math.abs(dy) || 1 });
+        else if (d.tool === "line") Object.assign(o, { x2: p.x, y2: p.y });
+        else if (d.tool === "arrow") {
+          const a = Math.atan2(dy, dx), n = Math.max(12, s.size * 3), x = p.x, y = p.y;
+          o = { ...o, type: "path", d: "M" + d.p.x + " " + d.p.y + " L" + x + " " + y + " M" + (x - n * Math.cos(a - 0.5)) + " " + (y - n * Math.sin(a - 0.5)) + " L" + x + " " + y + " L" + (x - n * Math.cos(a + 0.5)) + " " + (y - n * Math.sin(a + 0.5)) };
+        } else o = { ...o, type: "path", d: d.pts.map((q, i) => (i ? "L" : "M") + q.x.toFixed(2) + " " + q.y.toFixed(2)).join(" ") };
+        d.next = o;
+        m.set({ preview: o });
+      }
+      function end(e) {
+        const d = drag.current;
+        if (!d) return;
+        if (d.pan) {
+          drag.current = null;
+          return;
+        }
+        move(e);
+        if (drag.current !== d) {
+          finishHand(d);
+          return;
+        }
+        drag.current = null;
+        m.set({ preview: null, erasePreview: null });
+        try {
+          if (d.revision !== m.s.revision || d.generation !== m.s.generation) return;
+          run(() => {
+            if (d.tool === "erase") {
+              if (d.changed) m.commit({ ...doc, objects: d.objects });
+              return;
+            }
+            if (d.onText && d.pts.every((q) => Math.hypot(q.x - d.p.x, q.y - d.p.y) < 1)) return;
+            if (d.next) m.commit({ ...doc, objects: [...doc.objects, d.next] }, d.tool);
+          });
+        } finally {
+          finishHand(d);
+        }
+      }
+      function eraseAt(d, p) {
+        const from = d.last ?? p, radius = s.size / 2;
+        d.last = p;
+        const distance = (q) => {
+          const dx = p.x - from.x, dy = p.y - from.y, t = Math.max(0, Math.min(1, ((q.x - from.x) * dx + (q.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+          return Math.hypot(q.x - from.x - t * dx, q.y - from.y - t * dy);
+        };
+        d.objects = d.objects.flatMap((o) => {
+          const tx = o.tx ?? 0, ty = o.ty ?? 0, limit = radius + o.strokeWidth / 2, near2 = (q) => distance({ x: q.x + tx, y: q.y + ty }) <= limit;
+          if (o.type === "path" && /^\s*M\s*[-+\d.]/.test(o.d) && /^\s*M[-+0-9eE.,\s]+(?:L[-+0-9eE.,\s]+)*\s*$/.test(o.d)) {
+            const values = o.d.match(/[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [], points = [];
+            for (let i = 0; i + 1 < values.length; i += 2) points.push({ x: values[i], y: values[i + 1] });
+            let hit2 = false, parts = [], part = [];
+            const push = (q) => {
+              if (!part.length || Math.hypot(q.x - part.at(-1).x, q.y - part.at(-1).y) > 1e-3) part.push(q);
+            };
+            for (let i = 0; i < points.length; i++) {
+              const a = points[Math.max(0, i - 1)], b = points[i], count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+              for (let j = i ? 1 : 0; j <= count; j++) {
+                const q = { x: a.x + (b.x - a.x) * j / count, y: a.y + (b.y - a.y) * j / count };
+                if (near2(q)) {
+                  hit2 = true;
+                  if (part.length > 1) parts.push(part);
+                  part = [];
+                } else push(q);
+              }
+            }
+            if (part.length > 1) parts.push(part);
+            if (!hit2) return [o];
+            d.changed = true;
+            return parts.map((pts, i) => ({ ...o, id: i ? uid() : o.id, d: pts.map((q, k) => (k ? "L" : "M") + q.x.toFixed(3) + " " + q.y.toFixed(3)).join(" ") }));
+          }
+          const el = Array.from(host.current.querySelectorAll("[data-id]")).find((el2) => el2.dataset.id === o.id);
+          if (!el) return [o];
+          let hit = false;
+          if (typeof el.getTotalLength === "function") {
+            const len = el.getTotalLength(), count = Math.max(1, Math.ceil(len / 3));
+            for (let i = 0; i <= count && !hit; i++) hit = near2(el.getPointAtLength(len * i / count));
+          }
+          if (!hit && (o.gradient || o.fill !== "none") && typeof el.isPointInFill === "function") {
+            const count = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 3));
+            for (let i = 0; i <= count && !hit; i++) hit = el.isPointInFill(new DOMPoint(from.x + (p.x - from.x) * i / count - tx, from.y + (p.y - from.y) * i / count - ty));
+          }
+          if (o.type === "text") {
+            const b = el.getBBox(), count = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 3));
+            for (let i = 0; i <= count && !hit; i++) {
+              const x = from.x + (p.x - from.x) * i / count - tx, y = from.y + (p.y - from.y) * i / count - ty;
+              hit = x >= b.x - radius && x <= b.x + b.width + radius && y >= b.y - radius && y <= b.y + b.height + radius;
+            }
+          }
+          if (hit) {
+            d.changed = true;
+            return [];
+          }
+          return [o];
+        });
+        m.set({ erasePreview: d.objects });
+      }
+      function object(o, preview = false) {
+        const p = Array.isArray(s.preview) ? s.preview.find((p2) => p2.id === o.id) : s.preview?.id === o.id ? s.preview : null;
+        if (!preview && p) o = p;
+        const hot = flash.includes(o.id);
+        const common = { key: o.id, "data-id": o.id, transform: "translate(" + (o.tx ?? 0) + " " + (o.ty ?? 0) + ")", stroke: o.stroke, fill: o.gradient ? "url(#dsh-gradient-" + o.id + ")" : o.fill, strokeWidth: o.strokeWidth, opacity: o.opacity, strokeLinecap: "round", strokeLinejoin: "round", style: { outline: hot ? "3px solid var(--dd-focus)" : void 0, outlineOffset: 3 }, onDoubleClick: (e) => {
+          e.stopPropagation();
+          if (m.s.aiWriteLock) return;
+          if (o.type === "text") {
+            returnTo.current = e.currentTarget;
+            ask("\u7F16\u8F91\u6587\u5B57", o.text, (text, fill) => fill ? m.updateObject(o.id, { text, fill, gradient: void 0 }, s.revision) : m.editText(o.id, text, s.revision), o.fill);
+          }
+        } };
+        return o.type === "circle" ? h("circle", { ...common, cx: o.x, cy: o.y, r: o.r }) : o.type === "rect" ? h("rect", { ...common, x: o.x, y: o.y, width: o.width, height: o.height, rx: o.rx }) : o.type === "line" ? h("line", { ...common, x1: o.x, y1: o.y, x2: o.x2, y2: o.y2 }) : o.type === "path" ? h("path", { ...common, d: o.d }) : h("text", { ...common, x: o.x, y: o.y, fontSize: o.fontSize ?? 28 }, o.text);
+      }
+      function color(value) {
+        const recentColors = [value, ...colors.filter((x) => x !== value)].slice(0, 6);
+        m.set({ color: value, recentColors });
+        setColors(recentColors);
+      }
+      const menuAction = (label, fn) => button(label, () => {
+        setMenu("");
+        run(fn);
+      }, { role: "menuitem" });
+      const field = (title, value, save) => () => ask(title, value, save);
+      const menuRows = (name, className, ...rows) => h("div", {
+        className,
+        role: "presentation",
+        ref: (node) => {
+          node?.closest('[role="menu"]')?.setAttribute("aria-label", name);
+        }
+      }, ...rows);
+      const fileMenu = menuRows("\u6587\u4EF6\u83DC\u5355", "dd-pop", menuAction("\u65B0\u5EFA\u4F5C\u54C1", () => m.newDocument()), menuAction("\u6253\u5F00\u4F5C\u54C1", field("\u6253\u5F00\u4F5C\u54C1", "", (v) => m.open(v))), menuAction("\u4FDD\u5B58\u4F5C\u54C1", () => m.save()), menuAction("\u53E6\u5B58\u4E3A", field("\u53E6\u5B58\u4E3A", s.displayName.slice(0, -4) + " \u526F\u672C", (v) => m.saveAs(v))), menuAction("\u5BFC\u51FA SVG", () => exportDrawing(doc, s.displayName, "svg")), menuAction("\u5BFC\u51FA PNG", () => exportDrawing(doc, s.displayName, "png")), h("hr"), h("div", { className: "dd-muted" }, "\u6700\u8FD1\u4F5C\u54C1"), ...(s.recent ?? []).map((item) => {
+        const r = typeof item === "string" ? { path: item, name: item } : item;
+        return h(Button, { key: r.path, type: "button", className: "dd-recent", role: "menuitem", title: r.path, onClick: () => {
+          close();
+          run(() => m.open(r.path));
+        } }, r.thumbnail ? h("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.thumbnail), alt: "", width: 56, height: 38 }) : h("span", { "aria-hidden": true }, "\u25A7"), h("span", null, r.name || r.path));
+      }), !(s.recent ?? []).length && h("p", { className: "dd-muted" }, "\u6682\u65E0\u6700\u8FD1\u4F5C\u54C1"));
+      const shapeMenu = menuRows("\u5F62\u72B6\u83DC\u5355", "dd-pop dd-shapes", ...[["\u77E9\u5F62", "rect"], ["\u5706\u5F62", "circle"], ["\u76F4\u7EBF", "line"], ["\u7BAD\u5934", "arrow"]].map(([label, t]) => button(label, () => {
+        m.set({ tool: t });
+        close();
+      }, { active: s.tool === t, role: "menuitem" })));
+      const aiStatus = s.aiWriteLock ? "AI \u6B63\u5728\u7ED8\u753B" : s.aiStatus === "busy" || s.aiStatus === "error" ? s.aiNotice || "\u5904\u7406\u4E2D\u2026" : "";
+      const status = [...new Set([s.storageError, s.error, aiStatus, s.status || s.notice].filter(Boolean))].join(" \xB7 ") || "\u81EA\u52A8\u4FDD\u5B58";
+      const zoom = (f, e) => setView((v) => {
+        const previous = v.scale ?? fit, next = Math.max(0.05, Math.min(8, previous * f));
+        if (!e || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return { ...v, scale: next };
+        const rect = host.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        const px = e.clientX - (rect.left ?? 0), py = e.clientY - (rect.top ?? 0);
+        const currentLeft = (size.w - doc.width * previous) / 2 + v.x, currentTop = (size.h - doc.height * previous) / 2 + v.y;
+        const worldX = (px - currentLeft) / previous, worldY = (py - currentTop) / previous;
+        return { ...v, scale: next, x: px - worldX * next - (size.w - doc.width * next) / 2, y: py - worldY * next - (size.h - doc.height * next) / 2 };
+      });
+      const showColor = ["pen", "rect", "circle", "line", "arrow", "text"].includes(s.tool), showSize = ["pen", "erase", "rect", "circle", "line", "arrow"].includes(s.tool);
+      const properties = (showColor || showSize) && h("div", { className: "dd-properties" }, showColor && h("input", { type: "color", value: s.color, "aria-label": "\u989C\u8272", disabled: s.aiWriteLock, onChange: (e) => color(e.target.value) }), showColor && h("div", { className: "dd-colors", "aria-label": "\u6700\u8FD1\u989C\u8272" }, ...colors.map((c) => h("button", { key: c, type: "button", title: c, "aria-label": "\u989C\u8272 " + c, "aria-pressed": s.color === c, className: "dd-swatch", style: { background: c }, disabled: s.aiWriteLock, onClick: () => color(c) }))), showSize && h("label", null, "\u7C97\u7EC6", h("input", { type: "range", min: 1, max: 40, value: s.size, "aria-label": "\u7B14\u753B\u7C97\u7EC6", disabled: s.aiWriteLock, onChange: (e) => m.set({ size: Number(e.target.value) }) })), showSize && h("svg", { width: 42, height: 28, "aria-label": s.size + " px \u7B14\u753B\u9884\u89C8" }, h("line", { x1: 8, x2: 34, y1: 14, y2: 14, stroke: s.color, strokeWidth: s.size, strokeLinecap: "round" })));
+      const conflictNotice = s.saveConflict && h("div", { className: "dd-notice", role: "status" }, h("span", null, "\u4FDD\u5B58\u51B2\u7A81\uFF0C\u672C\u5730\u4FEE\u6539\u4ECD\u5728"), button("\u53E6\u5B58\u4E3A", () => ask("\u53E6\u5B58\u4E3A", s.displayName.replace(/\.svg$/i, "") + " \u526F\u672C", (v) => m.saveAs(v))));
+      return h(
+        "section",
+        { ref: root, className: "dsh-drawing", "aria-label": "\u7ED8\u753B\u5DE5\u4F5C\u533A", "aria-busy": !!s.busy, tabIndex: 0, onBlur: () => {
+          if (m.s.spacePan) m.set({ spacePan: false });
+        }, onKeyDown: key, onKeyUp: (e) => {
+          if (e.code === "Space") m.set({ spacePan: false });
+        } },
+        h("style", null, css + theme),
+        h(
+          "header",
+          { className: "dd-toolbar" },
+          h("div", { className: "dd-group", role: "group", "aria-label": "\u5386\u53F2" }, button("\u64A4\u9500", () => m.undo(), { glyph: "undo", disabled: !s.canUndo }), button("\u91CD\u505A", () => m.redo(), { glyph: "redo", disabled: !s.canRedo })),
+          h("div", { className: "dd-group", role: "group", "aria-label": "\u7ED8\u753B\u5DE5\u5177" }, tool("\u753B\u7B14", "pen", "pen"), tool("\u6A61\u76AE\u64E6", "erase", "erase"), h(Menu, { open: menu === "shape", portal: true, autoFocus: true, align: "start", onClose: () => setMenu(""), anchor: button("\u5F62\u72B6", (e) => openMenu("shape", e), { glyph: "shape", active: ["rect", "circle", "line", "arrow"].includes(s.tool), "aria-haspopup": "menu", "aria-expanded": menu === "shape" }) }, shapeMenu), tool("\u6587\u5B57", "text", "text"), tool("\u5E73\u79FB", "pan", "pan", { allowDuringAI: true })),
+          h("div", { className: "dd-file" }, button("\u4FDD\u5B58\u4F5C\u54C1", () => run(() => m.save()), { variant: "primary", disabled: !!s.busy }), h(Menu, { open: menu === "file", portal: true, autoFocus: true, align: "end", onClose: () => setMenu(""), anchor: button("\u66F4\u591A\u64CD\u4F5C", (e) => openMenu("file", e), { glyph: "file", "aria-haspopup": "menu", "aria-expanded": menu === "file" }) }, fileMenu))
+        ),
+        properties,
+        h("main", { ref: host, className: "dd-workspace", onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: cancel, onLostPointerCapture: cancel, onWheel: (e) => {
+          if (e.ctrlKey || e.metaKey) zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e);
+          else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+        } }, h("svg", { "data-canvas": true, role: "img", "aria-label": "\u7ED8\u753B\u753B\u5E03", tabIndex: 0, xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + doc.width + " " + doc.height, width: doc.width * scale, height: doc.height * scale, style: { flexShrink: 0, background: "#fff", transform: "translate(" + view.x + "px," + view.y + "px)", touchAction: "none", cursor: s.tool === "pan" || s.spacePan ? "grab" : "crosshair" } }, ...doc.objects.some((o) => o.gradient) ? [h("defs", null, ...doc.objects.filter((o) => o.gradient).map((o) => {
+          const g = o.gradient;
+          return h(g.type === "linear" ? "linearGradient" : "radialGradient", { key: o.id, id: "dsh-gradient-" + o.id, gradientUnits: "objectBoundingBox", x1: g.x1 ?? 0, y1: g.y1 ?? 0, x2: g.x2 ?? 1, y2: g.y2 ?? 0, cx: g.cx ?? 0.5, cy: g.cy ?? 0.5, r: g.r ?? 0.5 }, ...g.stops.map((s2, i) => h("stop", { key: i, offset: s2.offset, stopColor: s2.color })));
+        }))] : [], ...(s.erasePreview ?? doc.objects).map((o) => object(o)), s.preview && !Array.isArray(s.preview) && object(s.preview, true)), !doc.objects.length && !s.preview && h("div", { className: "dd-empty", style: { "--dd-view-x": view.x + "px", "--dd-view-y": view.y + "px" } }, icon("pen"), h("span", null, "\u76F4\u63A5\u5728\u8FD9\u91CC\u753B\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u753B\u4EC0\u4E48"))),
+        conflictNotice,
+        flash.length > 0 && h("div", { className: "dd-notice", role: "status" }, s.aiNotice || s.notice || "AI \u5DF2\u66F4\u65B0\u753B\u5E03", button("\u64A4\u9500\u6B64\u6B21\u4FEE\u6539", () => {
+          if (m.s.revision === s.revision) m.undo();
+          setFlash([]);
+        }, { disabled: !s.canUndo })),
+        h("footer", null, h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, (s.aiStatus === "busy" || s.aiWriteLock) && button("\u505C\u6B62", () => run(() => m.stopTurn?.()), { allowDuringAI: true }), button("\u7F29\u5C0F", () => zoom(1 / 1.2), { allowDuringAI: true }), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), { allowDuringAI: true }), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2), { allowDuringAI: true }), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit", allowDuringAI: true }))),
+        discard && h("div", { className: "dd-backdrop" }, h("div", { ref: popup, className: "dd-dialog", role: "alertdialog", "aria-modal": true, "aria-label": "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539" }, h("h2", null, "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1F"), h("p", null, "\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5C06\u4E22\u5931\u3002"), h("div", { className: "dd-dialog-actions" }, s.aiWriteLock && button("\u505C\u6B62", () => run(() => m.stopTurn?.()), { allowDuringAI: true }), button("\u4FDD\u7559\u4FEE\u6539", () => resolveDiscard(false), { allowDuringAI: true }), button("\u653E\u5F03\u4FEE\u6539", () => resolveDiscard(true), { allowDuringAI: true })))),
+        dialog?.title === "\u6253\u5F00\u4F5C\u54C1" && !discard && h(Gallery, { key: sessionId, m, close, busy: dialog.busy, error: dialog.error, open: (path) => confirmDialog(null, path) }),
+        dialog && dialog.title !== "\u6253\u5F00\u4F5C\u54C1" && !discard && h(Modal, { open: true, headless: true, title: dialog.title, className: "dd-card", onClose: close }, h("form", { onSubmit: confirmDialog }, h("h2", null, dialog.title), dialog.title === "\u7F16\u8F91\u6587\u5B57" && h("label", null, "\u6587\u5B57\u989C\u8272", h("input", { type: "color", "aria-label": "\u6587\u5B57\u989C\u8272", value: dialog.newColor || (/^#[0-9a-f]{6}$/i.test(dialog.fill) ? dialog.fill : s.color), onChange: (e) => {
+          const newColor = e.target.value;
+          setDialog((d) => ({ ...d, newColor }));
+        } })), h("label", null, dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u540D\u79F0", h(Input, { "data-modal-autofocus": true, ref: input, "aria-label": dialog.title, "aria-invalid": !!dialog.error, "aria-describedby": "dd-dialog-help-" + sessionId, defaultValue: dialog.value, disabled: dialog.busy, maxLength: dialog.title.includes("\u6587\u5B57") ? 1e4 : 4096 })), h("p", { id: "dd-dialog-help-" + sessionId, className: dialog.error ? "dd-error" : "dd-muted", role: dialog.error ? "alert" : void 0 }, dialog.error || (dialog.title.includes("\u6587\u5B57") ? "" : "\u9ED8\u8BA4\u4FDD\u5B58\u5230 drawings/\uFF0C\u53EF\u4E0D\u586B\u6269\u5C55\u540D")), h("div", { className: "dd-dialog-actions" }, button("\u53D6\u6D88", close, { disabled: dialog.busy }), h(Button, { variant: "primary", type: "submit", disabled: dialog.busy }, dialog.busy ? "\u5904\u7406\u4E2D\u2026" : dialog.title === "\u6253\u5F00\u4F5C\u54C1" ? "\u6253\u5F00" : dialog.title === "\u53E6\u5B58\u4E3A" ? "\u4FDD\u5B58" : "\u5E94\u7528"))))
+      );
+    }
+    return Body;
+  }
+  async function exportDrawing(doc, displayName, format, active = () => true) {
+    if (!["svg", "png"].includes(format)) throw Error("\u8BF7\u9009\u62E9 SVG \u6216 PNG");
+    const name = (displayName || "drawing").replace(/\.svg$/i, "") + "." + format;
+    const svg = new Blob([toSVG(doc)], { type: "image/svg+xml" });
+    if (format === "svg" && svg.size > 5 * 1024 * 1024) throw Error("SVG \u6587\u4EF6\u8D85\u8FC7 5 MiB\uFF0C\u65E0\u6CD5\u91CD\u65B0\u6253\u5F00\uFF0C\u8BF7\u7CBE\u7B80\u540E\u518D\u5BFC\u51FA");
+    function download(blob) {
+      if (!active()) throw Error("\u4F5C\u54C1\u5DF2\u53D8\u5316\u6216\u5BFC\u51FA\u5DF2\u53D6\u6D88");
+      const url2 = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url2;
+        link.download = name;
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url2), 1e3);
+      }
+    }
+    if (format === "svg") return download(svg);
+    const url = URL.createObjectURL(svg);
+    try {
+      await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = doc.width;
+            canvas.height = doc.height;
+            canvas.getContext("2d").drawImage(img, 0, 0);
+            canvas.toBlob((blob) => {
+              try {
+                if (!blob) throw Error("PNG \u5BFC\u51FA\u5931\u8D25");
+                download(blob);
+                resolve();
+              } catch (e) {
+                reject(e);
+              }
+            }, "image/png");
+          } catch (e) {
+            reject(e);
+          }
+        };
+        img.onerror = () => reject(Error("PNG \u5BFC\u51FA\u5931\u8D25"));
+        img.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   // observe.mjs
   var cached;
   function measure(doc) {
@@ -192,24 +846,6 @@
   }
   function near([x, y, w, h], [a, b, c, d], gap = 0) {
     return x <= a + c + gap && a <= x + w + gap && y <= b + d + gap && b <= y + h + gap;
-  }
-  function union([x, y, w, h], [a, b, c, d]) {
-    const left = Math.min(x, a), top = Math.min(y, b);
-    return [left, top, Math.max(x + w, a + c) - left, Math.max(y + h, b + d) - top];
-  }
-  function candidates(items) {
-    const groups = [];
-    for (const item of items) {
-      const group = { bounds: item.bounds, labels: [item.label] };
-      for (let i = groups.length - 1; i >= 0; i--) {
-        if (!near(groups[i].bounds, group.bounds, 24)) continue;
-        group.bounds = union(groups[i].bounds, group.bounds);
-        group.labels.push(...groups[i].labels);
-        groups.splice(i, 1);
-      }
-      groups.push(group);
-    }
-    return groups;
   }
   function mark(ctx, items, [x, y, w, h]) {
     const sx = ctx.canvas.width / w, sy = ctx.canvas.height / h, used = [];
@@ -245,6 +881,14 @@
   }
   var OBSERVE_BUDGET = Object.freeze({ objects: 1e3, bytes: 128 * 1024 });
   var utf8 = new TextEncoder();
+  var editableFields = ["id", "type", "x", "y", "r", "width", "height", "rx", "x2", "y2", "d", "text", "fontSize", "stroke", "fill", "strokeWidth", "opacity", "gradient", "tx", "ty"];
+  function editableObject(object, label, bounds) {
+    const result = {};
+    for (const field of editableFields) if (Object.hasOwn(object, field)) result[field] = object[field];
+    result.label = label;
+    result.bounds = bounds;
+    return result;
+  }
   function paginate(items, offset2 = 0, limit, budget = OBSERVE_BUDGET) {
     if (!Number.isInteger(offset2) || offset2 < 0 || limit !== void 0 && (!Number.isInteger(limit) || limit < 1 || limit > 500)) throw Error("\u5206\u9875\u53C2\u6570\u65E0\u6548");
     if (!Number.isInteger(budget.objects) || budget.objects < 1 || !Number.isInteger(budget.bytes) || budget.bytes < 1) throw Error("\u89C2\u5BDF\u9884\u7B97\u65E0\u6548");
@@ -296,93 +940,15 @@
     const ids = args.ids && new Set(args.ids);
     if (ids && doc.objects.filter((o) => ids.has(o.id)).length !== ids.size) throw Error("\u627E\u4E0D\u5230\u6307\u5B9A\u7684\u56FE\u5F62");
     if (cached?.doc !== doc) cached = measure(doc);
-    const batch = doc.lastStroke?.batch;
-    const summary = args.full !== void 0 && !args.full && !ids, items = [];
+    const summary = args.full === false || !ids && args.full !== true, items = [];
     doc.objects.forEach((o, i) => {
       const bounds = cached.bounds[i];
       if (ids && !ids.has(o.id) || args.region && !near(bounds, region)) return;
-      const { id, type, stroke, fill, origin = "unknown", editedBy, strokeBatch, groupId, order } = o;
-      const info = summary ? { id, type, stroke, fill, origin, editedBy, strokeBatch, groupId, order } : o;
-      items.push({ ...info, label: i + 1, bounds });
+      items.push(summary ? { id: o.id, type: o.type, label: i + 1, bounds } : editableObject(o, i + 1, bounds));
     });
-    const recent = items.filter((o) => batch && o.strokeBatch === batch);
     const page = paginate(items, args.offset ?? 0, args.limit ?? void 0, budget);
     const image = await render(cached, region, args.labels, items);
-    return { ...image, region, ...page, document: { width, height, objects: page.objects }, recentPen: recent.map((o) => o.label), candidates: candidates(recent) };
-  }
-
-  // program.mjs
-  var MAX_OBJECTS = 5e3;
-  var MAX_DEPTH = 6;
-  var MAX_REPEAT = 500;
-  var MAX_PROGRAM_BYTES = 1e6;
-  var MAX_EXPANDED_COST = 3e6;
-  function expandProgram(program) {
-    if (!program || typeof program !== "object" || Array.isArray(program) || !Array.isArray(program.ops)) throw Error("\u7A0B\u5E8F\u5FC5\u987B\u5305\u542B ops \u6570\u7EC4");
-    if (new TextEncoder().encode(JSON.stringify(program)).byteLength > MAX_PROGRAM_BYTES) throw Error("\u7ED8\u753B\u7A0B\u5E8F\u8D85\u8FC7 1 MB");
-    if (program.ops.length > MAX_OBJECTS) throw Error("\u7ED8\u753B\u64CD\u4F5C\u8FC7\u591A");
-    let seed = Number.isSafeInteger(program.seed) ? program.seed >>> 0 : 1831565813;
-    const random = () => {
-      seed = seed + 1831565813 | 0;
-      let t = seed;
-      t = Math.imul(t ^ t >>> 15, t | 1);
-      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-    const out = [];
-    let expandedWork = 0, steps = 0, paths = 0, letters = 0, stops = 0;
-    function limit() {
-      throw Object.assign(Error("\u7ED8\u753B\u8BA1\u7B97\u91CF\u8D85\u8FC7\u9650\u5236\uFF0C\u8BF7\u62C6\u5206\u7A0B\u5E8F"), { code: "PROGRAM_LIMIT" });
-    }
-    function value(v) {
-      if (typeof v === "number") {
-        if (!Number.isFinite(v)) throw Error("\u5750\u6807\u5FC5\u987B\u662F\u6709\u9650\u6570\u5B57");
-        return v;
-      }
-      if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1 && Array.isArray(v.random) && v.random.length === 2) {
-        const [a, b] = v.random;
-        if (![a, b].every(Number.isFinite) || b < a) throw Error("random \u8303\u56F4\u65E0\u6548");
-        return a + random() * (b - a);
-      }
-      if (typeof v === "string" || v === null || typeof v === "boolean") return v;
-      throw Error("\u4E0D\u652F\u6301\u7684\u7ED8\u753B\u503C");
-    }
-    function walk(ops, depth = 0, dx = 0, dy = 0) {
-      if (++steps > 2e4) limit();
-      if (depth > MAX_DEPTH || !Array.isArray(ops)) throw Error("\u7A0B\u5E8F\u5D4C\u5957\u5C42\u7EA7\u65E0\u6548");
-      for (const op of ops) {
-        if (out.length >= MAX_OBJECTS) throw Error("\u7ED8\u753B\u5BF9\u8C61\u8D85\u8FC7 5000 \u4E2A");
-        if (op?.repeat !== void 0) {
-          const r = op.repeat;
-          if (!r || !Number.isInteger(r.count) || r.count < 0 || r.count > MAX_REPEAT || !Array.isArray(r.ops)) throw Error("repeat \u53C2\u6570\u65E0\u6548");
-          const sx = Number(r.step?.x ?? 0), sy = Number(r.step?.y ?? 0);
-          if (!Number.isFinite(sx) || !Number.isFinite(sy)) throw Error("repeat \u4F4D\u79FB\u65E0\u6548");
-          for (let i = 0; i < r.count; i++) walk(r.ops, depth + 1, dx + sx * i, dy + sy * i);
-          continue;
-        }
-        if (!op || typeof op !== "object" || Array.isArray(op)) throw Error("\u7ED8\u753B\u64CD\u4F5C\u65E0\u6548");
-        paths += typeof op.d === "string" ? op.d.length : 0;
-        letters += typeof op.text === "string" ? op.text.length : 0;
-        stops += op.gradient?.stops?.length ?? 0;
-        if (paths > 2e6 || letters > 2e5 || stops > 16e3 || Object.keys(op).length > 24) limit();
-        const item = /* @__PURE__ */ Object.create(null);
-        for (const [key, v] of Object.entries(op)) item[key] = key === "gradient" ? v : value(v);
-        if (typeof item.type !== "string") throw Error("\u7ED8\u753B\u5BF9\u8C61\u7F3A\u5C11 type");
-        const cost = 256 + (typeof item.d === "string" ? item.d.length : 0) + (typeof item.text === "string" ? item.text.length * 2 : 0) + (Array.isArray(item.gradient?.stops) ? item.gradient.stops.length * 40 : 0);
-        expandedWork += cost;
-        if (expandedWork > MAX_EXPANDED_COST) limit();
-        for (const key of ["x", "x2"]) if (typeof item[key] === "number") item[key] += dx;
-        for (const key of ["y", "y2"]) if (typeof item[key] === "number") item[key] += dy;
-        out.push(item);
-      }
-    }
-    walk(program.ops);
-    if (!out.length) throw Error("\u7A0B\u5E8F\u6CA1\u6709\u751F\u6210\u7ED8\u753B\u5BF9\u8C61");
-    const doc = createDocument();
-    doc.objects = out.map((o, i) => ({ ...o, id: "program-" + i, stroke: o.stroke ?? "none", fill: o.fill ?? "#222222", strokeWidth: o.strokeWidth ?? 1 }));
-    validateDocument(doc);
-    Object.defineProperty(out, "expandedWork", { value: expandedWork, enumerable: false });
-    return out;
+    return { ...image, width, height, version: doc.version ?? 0, region, ...page };
   }
 
   // state.mjs
@@ -474,27 +1040,30 @@
     return { ...o, ...changes };
   }
   function createDrawingModel(sid, {
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     schedule = (fn, ms) => setTimeout(fn, ms),
     cancel = (id) => clearTimeout(id),
     clock = () => Date.now()
   } = {}) {
     let doc = createDocument(), history = [doc], cursor = 0, io = Promise.resolve(), timer, generation = token(), restored = false;
+    let handDepth = 0, operationBusy = false, handWaiters = /* @__PURE__ */ new Set();
+    let lockOwner = null;
+    const turns = /* @__PURE__ */ new Map();
+    const historyOwners = /* @__PURE__ */ new WeakMap();
     let s = {
       path: "",
+      generation,
       displayName: defaultName(),
       fileVersion: "",
       revision: 0,
       visible: false,
       dirty: false,
+      saveConflict: false,
       tool: "pen",
       size: 6,
       aiWriteLock: false,
-      aiOperation: "",
       status: "",
       zoom: 1,
       color: "#2463eb",
-      selected: [],
       recent: [],
       canUndo: false,
       canRedo: false,
@@ -528,6 +1097,7 @@
           displayName,
           fileVersion: saved.fileVersion ?? "",
           dirty: restored,
+          saveConflict: !!saved.saveConflict,
           revision: Math.max(doc.version || 0, saved.revision || 0),
           recent: recentWorks(saved.recent),
           status: restored ? "\u5DF2\u6062\u590D\u672C\u5730\u8349\u7A3F\uFF0C\u8BF7\u6838\u5BF9\u540E\u624B\u52A8\u4FDD\u5B58" : "\u5DF2\u6062\u590D\u4E0A\u6B21\u753B\u5E03"
@@ -539,8 +1109,8 @@
     function stash() {
       if (!storageKey) return;
       try {
-        const { path, displayName, fileVersion, dirty, recent, revision } = s;
-        localStorage.setItem(storageKey, JSON.stringify({ document: doc, path, displayName, fileVersion, dirty, recent, revision, generation }));
+        const { path, displayName, fileVersion, dirty, saveConflict, recent, revision } = s;
+        localStorage.setItem(storageKey, JSON.stringify({ document: doc, path, displayName, fileVersion, dirty, saveConflict, recent, revision, generation }));
         if (s.storageError) set({ storageError: "" });
       } catch {
         set({ storageError: "\u672C\u5730\u8349\u7A3F\u4FDD\u5B58\u5931\u8D25\uFF0C\u4FEE\u6539\u4ECD\u4FDD\u7559\u5728\u5F53\u524D\u9875\u9762\uFF0C\u8BF7\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" });
@@ -551,29 +1121,44 @@
       set({ recent: [item, ...s.recent.filter((r) => r.path !== path)].slice(0, maxRecent) });
       stash();
     }
-    function autosave() {
+    function autosave(delay = 700) {
       cancel(timer);
-      if (s.aiStatus === "busy") return;
+      if (s.aiWriteLock) return;
       if (restored || !s.dirty) return;
       timer = schedule(() => {
         if (s.dirty) void save(void 0, false).catch(() => {
         });
-      }, 700);
+      }, delay);
     }
     async function call(action, data = {}) {
       const r = await fetch("/dsh-drawing", { method: "POST", headers: { "Content-Type": "application/json", "X-DSH-Drawing": "1" }, body: JSON.stringify({ sessionId: sid, action, ...data }) });
       if (!r.ok) throw Error("\u7ED8\u753B\u8FDE\u63A5\u5931\u8D25");
       const v = await r.json();
-      if (v.error) throw Error(v.error);
+      if (v.error) throw Object.assign(Error(v.error), v.code ? { code: v.code } : {});
       return v;
     }
-    function change(next, selected = []) {
+    function change(next) {
       doc = { ...next, version: s.revision + 1 };
-      set({ dirty: true, revision: doc.version, status: "\u672A\u4FDD\u5B58", selected, changedIds: [] });
+      set({ dirty: true, revision: doc.version, status: "\u672A\u4FDD\u5B58", changedIds: [] });
       stash();
       autosave();
     }
-    function commit(next, selected = [], source = "user", mergeHistory = false) {
+    function withoutTurn(base, ai, hand) {
+      const current = new Map(hand.objects.map((o) => [o.id, o]));
+      const objects = [];
+      for (const original of base.objects) {
+        const before = ai.get(original.id), after = current.get(original.id);
+        if (!before || before === after) objects.push(original);
+        else if (after) {
+          const edited = { ...original, editedBy: after.editedBy };
+          for (const key of Object.keys(after)) if (after[key] !== before[key]) edited[key] = after[key];
+          objects.push(edited);
+        }
+      }
+      for (const o of hand.objects) if (!ai.has(o.id)) objects.push(o);
+      return { ...hand, objects };
+    }
+    function commit(next, source = "user", mergeHistory = false, turn, acquire) {
       if (s.aiWriteLock && source !== "ai") throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u7F16\u8F91");
       const prior = new Map(doc.objects.map((o) => [o.id, o]));
       const now = clock(), last = doc.lastStroke;
@@ -587,14 +1172,25 @@
         return { ...o, origin, strokeBatch, editedBy: actor, order: prev ? prev.order : s.revision + 1 };
       }) };
       validateDocument(next);
-      if (mergeHistory && cursor === history.length - 1) history[cursor] = next;
-      else {
-        history = history.slice(0, cursor + 1);
-        history.push(next);
-        if (history.length > 51) history.shift();
-        cursor = history.length - 1;
+      acquire?.();
+      history = history.slice(0, cursor + 1);
+      if (mergeHistory && turn) {
+        let index = cursor;
+        while (index > 0 && !historyOwners.has(history[index])) index--;
+        if (index > 0 && historyOwners.get(history[index]) === turn) {
+          if (index < cursor) {
+            const base = history[index - 1];
+            const ai = new Map(history[index].objects.map((o) => [o.id, o]));
+            for (let i = index + 1; i <= cursor; i++) history[i] = withoutTurn(base, ai, history[i]);
+          }
+          history.splice(index, 1);
+        }
       }
-      change(next, selected);
+      if (source === "ai") historyOwners.set(next, turn ?? null);
+      history.push(next);
+      if (history.length > 51) history.shift();
+      cursor = history.length - 1;
+      change(next);
     }
     function undo(internal = false) {
       if (s.aiWriteLock && !internal) return false;
@@ -606,29 +1202,14 @@
       if (s.canRedo) change(history[++cursor]);
       return true;
     }
-    function selectionIds(id, individual = false) {
-      const target = doc.objects.find((o) => o.id === id);
-      if (!target) return [];
-      if (individual || !target.groupId) return [id];
-      return doc.objects.filter((o) => o.groupId === target.groupId).map((o) => o.id);
-    }
-    function select(ids) {
-      const known = new Set(doc.objects.map((o) => o.id));
-      set({ selected: [...new Set(ids)].filter((id) => known.has(id)) });
-    }
-    function transformSelection(changes, revision = s.revision) {
-      if (revision !== s.revision) throw Error("\u753B\u5E03\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-      const ids = new Set(s.selected);
-      if (!ids.size) return false;
-      const objects = doc.objects.map((o) => {
-        if (!ids.has(o.id)) return o;
-        const delta = typeof changes === "function" ? changes({ ...o }) : changes;
-        const { dx, dy, ...props } = delta;
-        if (dx !== void 0) props.tx = (o.tx ?? 0) + dx;
-        if (dy !== void 0) props.ty = (o.ty ?? 0) + dy;
-        return patch(o, props);
-      });
-      commit({ ...doc, objects }, s.selected);
+    function updateObject(id, changes, revision = s.revision) {
+      if (revision !== s.revision) throw Error("\u753B\u5E03\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+      const index = doc.objects.findIndex((o) => o.id === id);
+      if (index < 0) throw Object.assign(Error("\u627E\u4E0D\u5230\u76EE\u6807\u56FE\u5F62"), { code: "TARGET_NOT_FOUND" });
+      checkFields(changes, doc.objects[index].type, false);
+      const objects = [...doc.objects];
+      objects[index] = patch(objects[index], changes);
+      commit({ ...doc, objects });
       return true;
     }
     function serial(work) {
@@ -637,26 +1218,34 @@
       });
       return next;
     }
-    async function save(path, manual = true, expectedRevision, active = () => true, keepDirectory = false) {
-      if (s.aiWriteLock) throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u4FDD\u5B58");
+    async function save(path, manual = true, expectedRevision, active = () => true, keepDirectory = false, ownedTurn, copy = false) {
+      const locked = () => s.aiWriteLock && (!ownedTurn || lockOwner !== ownedTurn);
+      if (locked()) throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u7B49\u5F85\u4EFB\u52A1\u7ED3\u675F\u6216\u505C\u6B62\u540E\u518D\u4FDD\u5B58");
       path = path?.trim() || s.path || "drawings/" + s.displayName;
       if (!keepDirectory && path !== s.path && !path.includes("/") && !path.includes(String.fromCharCode(92))) path = "drawings/" + path;
       if (!path.toLowerCase().endsWith(".svg")) path += ".svg";
+      if (copy && path === s.path) throw Error("\u53E6\u5B58\u4E3A\u9700\u9009\u62E9\u4E0D\u540C\u4E8E\u539F\u4EF6\u7684\u8DEF\u5F84");
       cancel(timer);
       const requestGeneration = generation, requestPath = s.path;
       return serial(async () => {
-        if (!active() || generation !== requestGeneration || requestPath !== s.path) throw Error("\u4F5C\u54C1\u6216\u89C6\u56FE\u5DF2\u5207\u6362\uFF0C\u4FDD\u5B58\u5DF2\u53D6\u6D88");
+        if (locked() || !active() || generation !== requestGeneration || requestPath !== s.path) throw Error("\u4F5C\u54C1\u6216\u89C6\u56FE\u5DF2\u5207\u6362\uFF0C\u4FDD\u5B58\u5DF2\u53D6\u6D88");
         if (expectedRevision !== void 0 && s.revision !== expectedRevision) throw Error("\u753B\u5E03\u5DF2\u53D8\u5316\uFF0C\u4FDD\u5B58\u5DF2\u53D6\u6D88");
         const snapshot2 = doc, version = path === s.path ? s.fileVersion : "";
         set({ busy: true, status: "\u6B63\u5728\u4FDD\u5B58\u2026" });
         try {
-          const out = await call("save", { path, document: snapshot2, version });
+          const out = await call("save", { path, document: snapshot2, version, turnId: ownedTurn?.id });
+          if (copy || ownedTurn && requestPath && path !== requestPath) {
+            generation = token();
+            if (ownedTurn) ownedTurn.generation = generation;
+          }
           set({
+            generation,
             path,
             input: path,
             displayName: filename(path),
             fileVersion: out.version,
             dirty: snapshot2 !== doc,
+            saveConflict: false,
             status: snapshot2 === doc ? "\u5DF2\u4FDD\u5B58\u5230\u5DE5\u4F5C\u533A" : "\u6709\u65B0\u4FEE\u6539\u672A\u4FDD\u5B58"
           });
           if (manual) restored = false;
@@ -666,7 +1255,10 @@
           autosave();
           return out;
         } catch (e) {
-          set({ status: (manual ? "\u4FDD\u5B58\u5931\u8D25\uFF1A" : "\u81EA\u52A8\u4FDD\u5B58\u5931\u8D25\uFF1A") + e.message });
+          if (["SAVE_CONFLICT", "VERSION_CONFLICT", "FILE_VERSION_CONFLICT", "VERSION_MISMATCH"].includes(e?.code) || /版本冲突|文件版本已变化|文件已存在|version.*(?:conflict|change|mismatch)|(?:conflict|change|mismatch).*version|file.*exists/i.test(e?.message || "")) {
+            e.code = "SAVE_CONFLICT";
+            set({ dirty: true, saveConflict: true, status: "\u4FDD\u5B58\u51B2\u7A81" });
+          } else set({ status: (manual ? "\u4FDD\u5B58\u5931\u8D25\uFF1A" : "\u81EA\u52A8\u4FDD\u5B58\u5931\u8D25\uFF1A") + e.message });
           stash();
           throw e;
         } finally {
@@ -674,41 +1266,34 @@
         }
       });
     }
-    async function rename(name) {
-      try {
-        const stem = name?.trim().replace(/\.svg$/i, "").trim();
-        if (!stem || /[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(stem)) throw Error("\u8BF7\u8F93\u5165\u6709\u6548\u7684\u4F5C\u54C1\u540D\u79F0\uFF0C\u4E0D\u8981\u5305\u542B\u8DEF\u5F84");
-        const path = s.path.slice(0, s.path.length - filename(s.path).length) + stem + ".svg";
-        if (path === s.path) return false;
-        const old = s.path;
-        const out = await save(path, true, void 0, () => true, !!s.path);
-        if (old && !s.dirty) set({ status: "\u5DF2\u53E6\u5B58\u4E3A " + s.displayName + "\uFF0C\u539F\u6587\u4EF6\u5DF2\u4FDD\u7559" });
-        return out;
-      } catch (e) {
-        set({ status: "\u6539\u540D\u5931\u8D25\uFF1A" + e.message });
-        throw e;
-      }
-    }
-    function reset(next, path = "", fileVersion = "") {
+    function reset(next, path = "", fileVersion = "", owner) {
       cancel(timer);
       doc = { ...next, version: s.revision + 1 };
       history = [doc];
       cursor = 0;
       generation = token();
       restored = false;
+      if (lockOwner) lockOwner.locked = false;
+      lockOwner = null;
+      if (owner) owner.generation = generation;
+      handWaiters.forEach((resolve) => resolve());
+      handWaiters.clear();
       set({
         path,
+        generation,
+        viewCommand: null,
         input: path,
         displayName: filename(path) || defaultName(),
         fileVersion,
         revision: doc.version,
         dirty: false,
-        selected: [],
+        saveConflict: false,
         preview: null,
         erasePreview: null,
         changedIds: [],
         aiStatus: "",
         aiNotice: "",
+        aiWriteLock: false,
         status: path ? "\u5DF2\u6253\u5F00\u5DE5\u4F5C\u533A\u4F5C\u54C1" : "\u5DF2\u65B0\u5EFA\u753B\u5E03"
       });
       if (path) remember(path, doc);
@@ -734,7 +1319,33 @@
       });
       return true;
     }
-    async function open(path, active = () => true, internal = false) {
+    async function confirmSwitch(message, turn, verify) {
+      const ask = api.confirmDiscard || globalThis.confirm;
+      if (!ask) return false;
+      if (!turn) return ask(message);
+      let timer2, done = false;
+      const interrupted = new Promise((_, reject) => {
+        turn.cancelConfirmation = () => reject(turnError(turn) ?? Error("\u64CD\u4F5C\u5DF2\u53D6\u6D88"));
+        async function check() {
+          try {
+            await verify();
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          if (!done) timer2 = setTimeout(check, 500);
+        }
+        if (verify) timer2 = setTimeout(check, 500);
+      });
+      try {
+        return await Promise.race([ask(message), interrupted]);
+      } finally {
+        done = true;
+        clearTimeout(timer2);
+        delete turn.cancelConfirmation;
+      }
+    }
+    async function open(path, active = () => true, internal = false, turn, verify) {
       if (s.aiWriteLock && !internal) throw Error("AI \u6B63\u5728\u7ED8\u753B\uFF0C\u8BF7\u5148\u505C\u6B62\u4EFB\u52A1\u518D\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1");
       path = path?.trim();
       if (!path) throw Error("\u8BF7\u8F93\u5165\u5DE5\u4F5C\u533A\u4E2D\u7684 SVG \u6587\u4EF6\u8DEF\u5F84");
@@ -742,14 +1353,16 @@
       return serial(async () => {
         const current = () => active() && (internal || !s.aiWriteLock) && doc === before && generation === requestGeneration && requestPath === s.path;
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
-        if (s.dirty && !await (api.confirmDiscard || globalThis.confirm)("\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u4ECD\u8981\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1\u5417\uFF1F")) return false;
+        if (s.dirty && !await confirmSwitch("\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u4ECD\u8981\u6253\u5F00\u5176\u4ED6\u4F5C\u54C1\u5417\uFF1F", turn, verify)) return false;
+        if (verify) await verify();
         if (!current()) throw Error("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
         cancel(timer);
         set({ busy: true, status: "\u6B63\u5728\u6253\u5F00\u2026", preview: null });
         try {
           const v = await call("load", { path });
+          if (verify) await verify();
           if (!current()) throw Error("\u64CD\u4F5C\u671F\u95F4\u4F1A\u8BDD\u3001\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u66F4\u6539\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00");
-          reset(restoreGroups(v.document), path, v.version);
+          reset(restoreGroups(v.document), path, v.version, turn);
           const opened = generation;
           await view().catch(() => {
           });
@@ -764,6 +1377,9 @@
       });
     }
     function visibility(visible) {
+      if (!visible) for (const turn of turns.values()) {
+        if (turn.active && turn.generation === generation) turn.hidden = true;
+      }
       if (s.visible !== visible) {
         set({ visible });
         stash();
@@ -771,13 +1387,89 @@
         });
       }
     }
+    function beginHand() {
+      handDepth++;
+      return true;
+    }
+    function endHand() {
+      if (handDepth > 0) handDepth--;
+      if (!handDepth) {
+        handWaiters.forEach((resolve) => resolve());
+        handWaiters.clear();
+      }
+      return true;
+    }
+    function waitForHand() {
+      if (!handDepth) return Promise.resolve();
+      return new Promise((resolve) => handWaiters.add(resolve));
+    }
+    function currentTurn(id) {
+      if (id === void 0 || id === null || id === "") return null;
+      let turn = turns.get(id);
+      if (!turn) {
+        turn = { id, generation, active: true, stopped: false, locked: false };
+        turns.set(id, turn);
+      }
+      return turn;
+    }
+    function turnError(turn) {
+      if (turn?.stopped) return Object.assign(Error("\u672C\u8F6E\u7ED8\u753B\u5DF2\u505C\u6B62"), { code: "TURN_STOPPED" });
+      if (turn && !turn.active) return Object.assign(Error("\u672C\u8F6E\u7ED8\u753B\u5DF2\u7ED3\u675F"), { code: "TURN_ENDED" });
+      if (turn && (turn.invalidWork || turn.generation !== generation)) return Object.assign(Error("\u4F5C\u54C1\u5DF2\u5207\u6362\uFF0C\u672C\u8F6E\u7ED8\u753B\u5DF2\u5931\u6548"), { code: "WORK_CHANGED" });
+    }
+    function releaseTurn(turn) {
+      if (!turn) return;
+      turn.cancelConfirmation?.();
+      turn.locked = false;
+      if (lockOwner === turn) {
+        lockOwner = null;
+        if (s.aiWriteLock) set({ aiWriteLock: false });
+        autosave(0);
+      }
+      handWaiters.forEach((resolve) => resolve());
+      handWaiters.clear();
+    }
+    function syncTurn({ id, active = true, stopped = false } = {}) {
+      if (id === void 0 || id === null || id === "") return false;
+      const known = turns.has(id);
+      const turn = currentTurn(id);
+      if (turn.generation !== generation) return false;
+      if (!known) {
+        for (const previous of turns.values())
+          if (previous !== turn && previous.generation === generation && previous.active) {
+            previous.active = false;
+            releaseTurn(previous);
+          }
+      }
+      if (!turn.active && (!stopped || turn.stopped)) return true;
+      if (stopped) {
+        turn.stopped = true;
+        turn.active = false;
+        releaseTurn(turn);
+      } else if (!active) {
+        turn.active = false;
+        releaseTurn(turn);
+      }
+      return true;
+    }
+    function stopTurn(id, options = {}) {
+      const turn = id === void 0 || id === null || id === "" ? [...turns.values()].find((item) => item.locked && item.generation === generation) || [...turns.values()].find((item) => item.active && item.generation === generation) : turns.get(id);
+      if (!turn) return false;
+      turn.stopped = true;
+      turn.active = false;
+      releaseTurn(turn);
+      if (options.notify !== false) void call("stop", { turnId: turn.id }).catch(() => {
+      });
+      return true;
+    }
+    const stopAI = stopTurn;
     function snapshot() {
       return { generation, revision: s.revision, target: s.path || "drawings/" + s.displayName };
     }
     async function view() {
       await call("view", { path: s.path, version: s.fileVersion, ...snapshot(), visible: s.visible });
     }
-    function edit(a, mergeHistory = false) {
+    function edit(a, mergeHistory = false, turn, acquire) {
       const targets = a.action === "replace" ? a.ids ?? [a.id] : [a.id];
       const ids = new Set(targets);
       let objects = [...doc.objects];
@@ -828,30 +1520,59 @@
         default:
           throw Error("\u672A\u77E5\u7ED8\u753B\u64CD\u4F5C");
       }
-      commit({ ...doc, objects }, [], "ai", mergeHistory);
+      commit({ ...doc, objects }, "ai", mergeHistory, turn, acquire);
       return { changedIds };
     }
-    async function execute(a, ctx, active, verify) {
-      if (!active() || ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || ctx.path !== void 0 && ctx.path !== s.path || ctx.generation !== void 0 && ctx.generation !== generation || ctx.revision !== void 0 && ctx.revision !== s.revision)
+    async function execute(a, ctx, active, verify, turn, acquire) {
+      const observing = a.action === "state" || a.action === "read";
+      const turnState = turnError(turn);
+      if (turnState) throw turnState;
+      if (!active() || !observing && ctx.target !== void 0 && ctx.target !== (s.path || "drawings/" + s.displayName) || !observing && ctx.path !== void 0 && ctx.path !== s.path || !observing && ctx.generation !== void 0 && ctx.generation !== generation || !observing && ctx.revision !== void 0 && ctx.revision !== s.revision)
         throw Object.assign(Error("\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u672C\u6B21\u64CD\u4F5C\u5DF2\u505C\u6B62"), { code: "CANVAS_CHANGED" });
       if (a.action === "open") {
-        if (!await open(a.path, active, true)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
+        acquire();
+        if (!await open(a.path, active, true, turn, verify)) throw Error("\u6253\u5F00\u5DF2\u53D6\u6D88");
         visibility(true);
         return { path: s.path };
       }
+      if (a.action === "new") {
+        if (s.dirty) {
+          acquire();
+          if (!await confirmSwitch("\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5E76\u65B0\u5EFA\u753B\u5E03\uFF1F", turn, verify)) throw Error("\u65B0\u5EFA\u5DF2\u53D6\u6D88");
+          if (verify) await verify();
+          if (!active() || ctx.generation !== generation || ctx.revision !== s.revision) throw Error("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u65B0\u5EFA\u5DF2\u53D6\u6D88");
+        }
+        reset(createDocument(), "", "", turn);
+        void view().catch(() => {
+        });
+        return { path: s.path, displayName: s.displayName };
+      }
       if (a.action === "state" || a.action === "read") {
-        if (a.action === "state") visibility(true);
-        const before = doc, viewId = generation, selected = s.selected;
+        const before = doc, viewId = generation;
         const observation = await observeDrawing(before, a);
-        if (!active() || doc !== before || viewId !== generation || selected !== s.selected)
-          throw Object.assign(Error("\u89C2\u5BDF\u671F\u95F4\u753B\u5E03\u6216\u9009\u533A\u53D1\u751F\u53D8\u5316"), { code: "CANVAS_CHANGED" });
-        return { path: s.path, displayName: s.displayName, visible: s.visible, dirty: s.dirty, selected, ...observation };
+        if (!active() || doc !== before || viewId !== generation)
+          throw Object.assign(Error("\u89C2\u5BDF\u671F\u95F4\u753B\u5E03\u53D1\u751F\u53D8\u5316"), { code: "CANVAS_CHANGED" });
+        return { path: s.path, displayName: s.displayName, visible: s.visible, dirty: s.dirty, ...observation };
+      }
+      if (a.action === "view") {
+        const { zoom, dx = 0, dy = 0, fit = false } = a;
+        if (typeof fit !== "boolean" || ![dx, dy].every(Number.isFinite) || zoom !== void 0 && (!Number.isFinite(zoom) || zoom < 0.05 || zoom > 8 || fit) || !fit && zoom === void 0 && a.dx === void 0 && a.dy === void 0) throw Error("\u8BF7\u6307\u5B9A 5%\u2013800% \u7684\u7F29\u653E\u6BD4\u4F8B\u3001\u5E73\u79FB\u91CF\u6216\u9002\u5E94\u7A97\u53E3");
+        set({ viewCommand: { zoom, dx, dy, fit } });
+        visibility(true);
+        return { visible: true, zoom, dx, dy, fit };
+      }
+      if (a.action === "export") {
+        const original = doc;
+        await exportDrawing(doc, s.displayName, a.format, () => active() && doc === original);
+        return { format: a.format, downloadStarted: true };
       }
       if (a.action === "save" || a.action === "close") {
-        const before = generation, revision = s.revision;
-        if (a.action === "save" || s.dirty) await save(a.action === "save" ? a.path : s.path, true, revision, active);
-        if (!active() || before !== generation || s.revision !== revision || s.dirty) throw Error("\u753B\u5E03\u5DF2\u53D8\u5316\u6216\u5C1A\u672A\u4FDD\u5B58\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4");
-        if (a.action === "save") return { path: s.path };
+        const revision = s.revision;
+        if (a.action === "save") {
+          await save(a.path, true, revision, active, false, turn);
+          if (!active() || s.revision !== revision || s.dirty) throw Error("\u753B\u5E03\u5DF2\u53D8\u5316\u6216\u5C1A\u672A\u4FDD\u5B58\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4");
+          return { path: s.path };
+        }
         visibility(false);
         const closed = generation;
         await view();
@@ -860,691 +1581,92 @@
       }
       if (a.action === "undo" || a.action === "redo") {
         if (a.action === "undo" ? !s.canUndo : !s.canRedo) throw Error("\u6CA1\u6709\u53EF\u64A4\u9500\u6216\u91CD\u505A\u7684\u64CD\u4F5C");
+        acquire();
         const previous = doc.objects;
         if (a.action === "undo") undo(true);
         else redo(true);
         const changedIds = doc.objects.filter((o, i) => o !== previous[i]).map((o) => o.id);
-        return { document: doc, changedIds };
+        return { changedIds };
       }
-      if (a.action === "script") {
-        const objects = expandProgram(a.program), changedIds = [];
-        for (const o of objects) checkFields(o, o.type, true);
-        try {
-          validateDocument({ ...doc, objects: [...doc.objects, ...objects.map((o, i) => ({ ...o, id: "preflight-" + i, stroke: o.stroke ?? "none", fill: o.fill ?? "#222222", strokeWidth: o.strokeWidth ?? 1 }))] });
-        } catch (e) {
-          throw Error("\u7ED8\u753B\u672A\u5F00\u59CB\uFF0C\u5F53\u524D\u753B\u5E03\u65E0\u6CD5\u5BB9\u7EB3\u672C\u6B21\u7ED3\u679C\uFF1A" + e.message);
-        }
-        let at = 0, started = false, stopped = false, expectedRevision = s.revision, expectedGeneration = generation, expectedPath = s.path, expectedVisible = s.visible;
-        const size = objects.length > 1e3 ? 25 : objects.length > 300 ? 8 : 1;
-        while (at < objects.length) {
-          if (!active()) throw Error("\u4F1A\u8BDD\u5DF2\u5207\u6362\uFF0C\u7ED8\u753B\u5DF2\u505C\u6B62");
-          if (generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision || s.visible !== expectedVisible) {
-            stopped = true;
-            break;
-          }
-          if (verify && s.aiControl !== "stop") await verify();
-          if (s.aiControl === "pause" && active()) {
-            await sleep(100);
-            continue;
-          }
-          if (!active() || s.aiControl === "stop" || generation !== expectedGeneration || s.path !== expectedPath || s.revision !== expectedRevision || s.visible !== expectedVisible) {
-            stopped = true;
-            break;
-          }
-          if (s.aiControl === "skip") at = objects.length;
-          else at = Math.min(objects.length, at + size);
-          const end = at, from = changedIds.length;
-          const result2 = edit({ action: "draw", objects: objects.slice(from, end) }, started);
-          started = true;
-          changedIds.push(...result2.changedIds);
-          expectedRevision = s.revision;
-          const last = objects[Math.max(from, end - 1)], nums = last.type === "path" ? last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number) ?? [] : [];
-          const cursor2 = last.type === "rect" ? { x: last.x + last.width / 2, y: last.y + last.height / 2 } : last.type === "line" ? { x: last.x2, y: last.y2 } : last.type === "path" && nums.length > 1 ? { x: nums.at(-2), y: nums.at(-1) } : { x: last.x ?? 0, y: last.y ?? 0 };
-          set({ aiNotice: s.aiControl === "skip" ? "\u5DF2\u8DF3\u8FC7\u7ED8\u5236\u52A8\u753B" : "\u6B63\u5728\u7ED8\u753B " + end + " / " + objects.length, aiProgress: end / objects.length, aiCursor: cursor2 });
-          if (at < objects.length) await sleep(Math.max(8, 45 / (s.aiSpeed || 1)));
-        }
-        set({ aiControl: "", aiProgress: at / objects.length, aiCursor: null });
-        return { changedIds, stopped };
-      }
-      const result = edit(a);
-      if (a.action === "draw") visibility(true);
+      const result = edit(a, !!turn, turn, acquire);
       return result;
     }
     async function run(job, active = () => true, verify) {
-      if (s.aiWriteLock || s.aiStatus === "busy") return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
+      const args = job?.args ?? {}, action = args.action;
+      const observing = action === "state" || action === "read";
+      const writes = ["draw", "update", "remove", "duplicate", "reorder", "replace", "undo", "redo", "open", "new"].includes(action);
+      const turnId = job?.turnId ?? job?.turn?.id;
+      const turn = currentTurn(turnId);
+      if (turn && job.turn?.generation !== void 0 && job.turn.generation !== generation) {
+        turn.invalidWork = true;
+        if (turn.locked) releaseTurn(turn);
+        return { error: "\u4F5C\u54C1\u5DF2\u5207\u6362\uFF0C\u672C\u8F6E\u7ED8\u753B\u5DF2\u5931\u6548", code: "WORK_CHANGED" };
+      }
+      if (operationBusy) return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
+      if (turn) {
+        const state = turnError(turn);
+        if (state) return { error: state.message, code: state.code };
+      }
+      if (writes && s.aiWriteLock && (!turn || !turn.locked)) return { error: "\u753B\u5E03\u6B63\u5728\u5904\u7406\u53E6\u4E00\u9879\u64CD\u4F5C" };
       if (s.busy && s.status === "\u6B63\u5728\u6253\u5F00\u2026") return { error: "\u753B\u5E03\u6B63\u5728\u6253\u5F00\u4F5C\u54C1\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
-      cancel(timer);
-      const aiWriteLock = ["draw", "script", "update", "remove", "duplicate", "reorder", "replace", "undo", "redo", "open"].includes(job.args.action);
-      set({ aiStatus: "busy", aiWriteLock, aiOperation: job.args.action, aiNotice: job.args.action === "script" ? "AI \u6B63\u5728\u51C6\u5907\u7ED8\u753B" : "AI \u6B63\u5728\u5904\u7406\u753B\u5E03\u64CD\u4F5C", changedIds: [], aiControl: "", aiSpeed: 1, aiProgress: 0 });
+      if (action === "new" && s.dirty && !api.confirmDiscard) return { error: "\u5F53\u524D\u4FEE\u6539\u5C1A\u672A\u4FDD\u5B58\uFF0C\u65E0\u6CD5\u65B0\u5EFA\u753B\u5E03", code: "UNSAVED_CHANGES" };
+      operationBusy = true;
+      set({ aiStatus: "busy", aiWriteLock: s.aiWriteLock, aiNotice: "AI \u6B63\u5728\u5904\u7406\u753B\u5E03\u64CD\u4F5C", changedIds: [] });
+      let temporaryLock = false;
       try {
-        if (!["state", "read"].includes(job.args.action) && (!job.turn?.generation || !Number.isSafeInteger(job.turn.revision))) throw Error("\u7F3A\u5C11\u753B\u5E03\u72B6\u6001");
-        const data = await execute(job.args, job.turn ?? {}, active, verify);
+        let acquire = function() {
+          if (!turn?.locked) {
+            cancel(timer);
+            if (turn) {
+              turn.locked = true;
+              lockOwner = turn;
+              set({ aiWriteLock: true });
+            } else {
+              temporaryLock = true;
+              set({ aiWriteLock: true });
+            }
+          }
+        };
+        if (!observing && (!job.turn?.generation || !Number.isSafeInteger(job.turn.revision))) throw Error("\u7F3A\u5C11\u753B\u5E03\u72B6\u6001");
+        const runActive = () => active() && !turnError(turn);
+        if (writes) {
+          for (; ; ) {
+            await waitForHand();
+            if (verify) await verify();
+            const state = turnError(turn);
+            if (state) throw state;
+            if (!active()) throw Object.assign(Error("\u753B\u5E03\u6216\u89C6\u56FE\u5DF2\u53D8\u5316\uFF0C\u672C\u6B21\u64CD\u4F5C\u5DF2\u505C\u6B62"), { code: "CANVAS_CHANGED" });
+            if (!handDepth) break;
+          }
+        }
+        const data = await execute(args, job.turn ?? {}, runActive, verify, turn, acquire);
+        if (action === "state") {
+          if (turn?.hidden || turn?.usedVisibleCanvas) job.args = { ...args, action: "read" };
+          else visibility(true);
+          data.visible = s.visible;
+        }
+        if (turn && s.visible) turn.usedVisibleCanvas = true;
         const changedIds = data.changedIds ?? [];
-        set({ aiStatus: "done", aiWriteLock: false, aiOperation: "", aiNotice: data.stopped ? "\u7ED8\u753B\u5DF2\u505C\u6B62\uFF0C\u5DF2\u5B8C\u6210\u90E8\u5206\u5DF2\u4FDD\u7559" : changedIds.length ? "AI \u5DF2\u5904\u7406 " + changedIds.length + " \u4E2A\u5BF9\u8C61" : "AI \u64CD\u4F5C\u5DF2\u5B8C\u6210", changedIds, aiControl: "", aiCursor: null });
-        autosave();
+        if (temporaryLock) set({ aiWriteLock: false });
+        set({ aiStatus: "done", aiNotice: changedIds.length ? "AI \u5DF2\u5904\u7406 " + changedIds.length + " \u4E2A\u5BF9\u8C61" : "AI \u64CD\u4F5C\u5DF2\u5B8C\u6210", changedIds });
+        if (temporaryLock) autosave();
         return { success: true, snapshot: snapshot(), ...data };
       } catch (e) {
-        set({ aiStatus: "error", aiWriteLock: false, aiOperation: "", aiNotice: e.message, changedIds: [], aiControl: "", aiCursor: null });
-        autosave();
+        if (temporaryLock) set({ aiWriteLock: false });
+        if (turn?.locked) releaseTurn(turn);
+        set({ aiStatus: "error", aiNotice: e.message, changedIds: [] });
+        if (temporaryLock) autosave();
         return { error: e.message, code: e.code };
+      } finally {
+        operationBusy = false;
       }
     }
-    const api = {
-      get doc() {
-        return doc;
-      },
-      get s() {
-        return s;
-      },
-      set,
-      sub,
-      call,
-      commit: (next, selected, source) => commit(next, selected, source === "pen" ? "pen" : "user"),
-      undo: () => undo(),
-      redo: () => redo(),
-      save,
-      rename,
-      newDocument,
-      open: (path, active) => open(path, active),
-      view,
-      snapshot,
-      run,
-      visibility,
-      control: (action) => {
-        if (s.aiOperation !== "script" || s.aiControl === "stop") return;
-        if (action === "pause") set({ aiControl: s.aiControl === "pause" ? "run" : "pause", aiNotice: s.aiControl === "pause" ? "\u7EE7\u7EED\u7ED8\u753B" : "\u7ED8\u753B\u5DF2\u6682\u505C" });
-        else if (["skip", "stop"].includes(action)) set({ aiControl: action, aiNotice: action === "skip" ? "\u6B63\u5728\u5B8C\u6210\u5269\u4F59\u7ED8\u753B" : "\u6B63\u5728\u505C\u6B62\u7ED8\u753B" });
-      },
-      setSpeed: (speed) => {
-        if (s.aiOperation === "script" && [1, 2, 4].includes(speed)) set({ aiSpeed: speed });
-      },
-      selectionIds,
-      select,
-      transformSelection
-    };
+    const api = { get doc() {
+      return doc;
+    }, get s() {
+      return s;
+    }, set, sub, call, commit: (next, source = "user") => commit(next, source === "pen" ? "pen" : "user"), updateObject, editText: (id, text, revision = s.revision) => updateObject(id, { text }, revision), undo: () => undo(), redo: () => redo(), save, saveAs: (path) => save(path, true, void 0, void 0, false, void 0, true), newDocument, open: (path, active) => open(path, active), view, snapshot, run, visibility, beginHand, endHand, syncTurn, stopTurn, stopAI };
     return api;
-  }
-
-  // ui.mjs
-  function createDrawingUI(React, model, show, insertInstruction) {
-    const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = React;
-    const uid = () => crypto.randomUUID();
-    const icons = { select: "M4 4.5l13 8-6 1-3 6z", pen: "M3 15L13 5l4 4L7 19H3zM11 7l4 4", erase: "M2.5 13l8-9 7 7-8 9h-2zM6.5 8.5l7 7", shape: "M4 6h12v12H4z", text: "M3 5h14M10 5v14M7 19h6", undo: "M7 5L3 9l4 4M3 9h8a6 6 0 010 12", redo: "M13 5l4 4-4 4M17 9H9a6 6 0 000 12", pan: "M8 11.5V6.5a1 1 0 012 0v5-7a1 1 0 012 0v7-6a1 1 0 012 0v6-3a1 1 0 012 0v7l-3 5H9l-5-7a1 1 0 012-1z", file: "M4 10.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3m6 0a1.5 1.5 0 110 3 1.5 1.5 0 010-3m6 0a1.5 1.5 0 110 3 1.5 1.5 0 010-3", fit: "M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" };
-    const icon = (name) => h("svg", { width: 16, height: 16, viewBox: "0 0 20 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, h("path", { d: icons[name] || icons.shape }));
-    const css = ".dsh-drawing{display:flex;flex-direction:column;height:100%;min-width:0;position:relative;color:var(--dsw-alias-label-primary,currentColor);font-size:13px;line-height:1.4;--dd-focus:var(--dsw-alias-link,#2563eb);container-type:inline-size;overflow:hidden}.dsh-drawing *{box-sizing:border-box}.dsh-drawing button,.dsh-drawing input{font:inherit;color:inherit}.dsh-drawing button{height:32px;border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:7px;background:transparent;padding:0 8px;cursor:pointer}.dsh-drawing button:hover{background:color-mix(in srgb,currentColor 10%,transparent)}.dsh-drawing button:focus-visible,.dsh-drawing input:focus-visible{outline:2px solid var(--dsw-alias-link,#2563eb);outline-offset:2px}.dsh-drawing button[aria-pressed=true]{background:color-mix(in srgb,var(--dsw-alias-link,#2563eb) 16%,transparent)}.dd-toolbar,.dd-properties{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);flex-wrap:wrap}.dd-group,.dd-file,.dd-colors,.dd-zoom{display:flex;align-items:center;gap:4px}.dd-file{margin-left:auto;gap:6px}.dd-toolbar button{width:36px;height:36px;padding:0}.dd-toolbar .dd-file button:first-child{width:auto;height:36px;padding:0 16px}.dd-toolbar .dd-file button:last-child{width:36px;height:36px;padding:0;display:grid;place-items:center}.dd-toolbar .dd-file button:last-child svg{display:block;width:18px;height:18px}.dd-properties{min-height:40px;overflow:auto}.dd-properties input[type=color]{width:28px;height:28px;padding:2px;border:1px solid currentColor;border-radius:6px}.dd-properties input[type=range]{width:100px;accent-color:var(--dsw-alias-link,#2563eb)}.dd-swatch{width:22px!important;height:22px!important;padding:0!important;border-radius:50%!important}.dd-workspace{position:relative;flex:1;min-height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:color-mix(in srgb,currentColor 5%,transparent);touch-action:none}.dd-workspace>svg{box-shadow:0 2px 8px #0002}.dd-empty{position:absolute;left:calc(50% + var(--dd-view-x,0px));top:calc(50% + var(--dd-view-y,0px));transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;gap:8px;width:max-content;max-width:min(90%,480px);text-align:center;color:var(--dsw-alias-label-secondary,#686868);font-size:14px;line-height:1.5;pointer-events:none;user-select:none}.dd-empty svg{width:18px;height:18px;flex:0 0 auto}.dd-pop{position:absolute;z-index:5;right:8px;top:45px;min-width:180px;max-height:min(70vh,420px);overflow:auto;padding:5px;background:var(--dsw-alias-button-floating-fill,#fff);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:9px;box-shadow:0 12px 30px #0004}.dd-pop button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0}.dd-pop hr{border:0;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}.dd-muted{opacity:.65;padding:4px 8px}.dd-recent img{object-fit:contain;background:#fff}.dd-selection,.dd-notice{position:absolute;z-index:4;left:8px;bottom:38px;display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--dsw-alias-button-floating-fill,#fff);border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;box-shadow:0 5px 18px #0002}.dd-notice{left:auto;right:8px}.dsh-drawing footer{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;padding:4px 8px;font-size:12px;opacity:.85}.dd-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-backdrop{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:#0003}.dd-dialog{width:min(360px,calc(100% - 24px));padding:16px;border-radius:10px;background:var(--dsw-alias-button-floating-fill,#fff);box-shadow:0 16px 40px #0005}.dd-dialog h2{font-size:15px;margin:0 0 12px}.dd-dialog input{width:100%;height:34px;padding:6px 8px;border:1px solid currentColor;border-radius:6px;background:transparent}.dd-dialog-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:14px}.dd-pop{max-width:calc(100% - 16px)}.dd-recent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dd-pop .dd-recent{height:46px}.dd-properties label{display:flex;align-items:center;gap:6px}.dd-selection{max-width:calc(100% - 16px);flex-wrap:wrap}.dd-zoom{flex-shrink:0}.dd-zoom button{height:27px}@container(max-width:420px){.dd-zoom button{padding:0 3px}.dd-properties{gap:4px}.dd-toolbar{gap:4px}.dd-toolbar button{width:29px;height:32px}.dd-toolbar .dd-file button:last-child{width:36px;height:36px}.dd-empty{font-size:12px;width:min(90%,360px)}.dd-pop{top:80px}.dd-selection{font-size:12px}}";
-    const theme = `
-.dsh-drawing button:not(.dd-swatch){font:inherit;border-radius:9px;cursor:pointer;color:inherit;border:0;background:transparent}
-.dsh-drawing button:not(.dd-swatch):enabled:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-drawing button:disabled{cursor:default;opacity:.5}
-.dsh-drawing :is(button,input):focus-visible{outline:2px solid var(--dsw-alias-label-secondary);outline-offset:-2px}
-.dsh-drawing .dd-dialog input{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);color:inherit;font:inherit;padding:8px 12px;width:100%;height:40px}
-.dsh-drawing :is(.dd-file button:first-child,.dd-dialog-actions button:last-child):not(.dd-swatch){background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-inverted);padding:0 16px;min-height:36px;font-weight:500}
-
-.dd-dialog.dd-gallery{width:min(596px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:14px;overflow:auto}
-.dd-gallery h2,.dd-gallery input{margin:0}
-.dd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:6px;overflow:auto;max-height:420px;min-height:112px}
-.dsh-drawing .dd-grid button{display:grid;height:auto;padding:8px;gap:5px;text-align:left;min-width:0;grid-template-columns:minmax(0,1fr)}
-.dd-grid span,.dd-grid small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dd-grid small{color:var(--dsw-alias-label-secondary);font-size:11px}
-.dd-thumbnail{aspect-ratio:3/2;display:grid;place-items:center;background:white;border-radius:6px;color:#666}
-.dd-thumbnail img{width:100%;height:100%;object-fit:contain;min-height:0}
-.dd-backdrop{background:var(--dsw-alias-bg-mask-1)}.dd-dialog label{display:block;font-weight:500}.dd-dialog input{margin-top:8px}.dd-dialog p{line-height:1.5;font-size:13px;overflow-wrap:anywhere}.dd-error{color:var(--dsw-alias-state-error-primary)}.dd-dialog input[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary)}.dsh-drawing{background:var(--dsw-alias-bg-base)}
-.dsh-drawing button[aria-pressed=true]:not(.dd-swatch){background:var(--dsw-alias-interactive-bg-active);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}
-.dsh-drawing .dd-toolbar .dd-group button{display:grid;place-items:center;padding:0}
-.dd-toolbar,.dd-properties{border-color:var(--dsw-alias-border-l1);padding:8px}
-.dd-toolbar .dd-group+.dd-group{border-left:1px solid var(--dsw-alias-border-l1);padding-left:6px}
-.dd-workspace{background:var(--dsw-alias-bg-layer-1)}
-.dd-empty{color:#686868;font-size:14px;line-height:1.55;text-wrap:balance}
-.dd-empty svg{width:18px;height:18px}
-.dd-pop,.dd-dialog,.dd-selection,.dd-notice{border:1px solid var(--dsw-alias-border-l1);border-radius:14px;box-shadow:var(--dsw-elevation-panel)}
-.dsh-drawing footer{color:var(--dsw-alias-label-secondary);opacity:1;flex-wrap:wrap}
-@container(max-width:420px){.dd-empty{font-size:12px}}
-`;
-    function Preview({ m, path }) {
-      const ref = useRef(null), [src, setSrc] = useState("");
-      useEffect(() => {
-        let active = true;
-        const observer = new IntersectionObserver(([entry]) => {
-          if (!entry.isIntersecting) return;
-          observer.disconnect();
-          m.call("load", { path }).then(({ document: document2 }) => {
-            if (active) setSrc("data:image/svg+xml;charset=utf-8," + encodeURIComponent(toSVG(document2)));
-          }).catch(() => {
-            if (active) setSrc(null);
-          });
-        }, { rootMargin: "80px" });
-        observer.observe(ref.current);
-        return () => {
-          active = false;
-          observer.disconnect();
-        };
-      }, [m, path]);
-      return h("span", { ref, className: "dd-thumbnail" }, src ? h("img", { alt: "", src }) : src === null ? "\u9884\u89C8\u4E0D\u53EF\u7528" : "");
-    }
-    function Gallery({ m, popup, close, busy, open, error }) {
-      const [items, setItems] = useState(null), [query, setQuery] = useState(""), [selected, select] = useState("");
-      const [failure, setFailure] = useState(""), [refresh, reload] = useState(0);
-      useEffect(() => {
-        let active = true;
-        setFailure("");
-        setItems(null);
-        select("");
-        m.call("list").then((data) => {
-          if (active) setItems(data);
-        }).catch((e) => {
-          if (active) setFailure(e.message);
-        });
-        return () => {
-          active = false;
-        };
-      }, [m, refresh]);
-      const matches = items?.works.filter((w) => w.path.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
-      return h(
-        "div",
-        { className: "dd-backdrop", onPointerDown: (e) => {
-          if (e.target === e.currentTarget) close();
-        } },
-        h(
-          "div",
-          { ref: popup, className: "dd-dialog dd-gallery", role: "dialog", "aria-modal": true, "aria-label": "\u6253\u5F00\u4F5C\u54C1" },
-          h("h2", null, "\u6253\u5F00\u4F5C\u54C1"),
-          h("input", { type: "search", "aria-label": "\u641C\u7D22\u4F5C\u54C1", placeholder: "\u641C\u7D22\u4F5C\u54C1", value: query, disabled: busy, onChange: (e) => {
-            setQuery(e.target.value);
-            select("");
-          } }),
-          failure ? h("div", { role: "alert", className: "dd-error" }, failure, h("button", { onClick: () => reload(refresh + 1) }, "\u91CD\u65B0\u52A0\u8F7D")) : !matches.length ? h("p", { role: "status", className: "dd-muted" }, !items ? "\u6B63\u5728\u8BFB\u53D6\u5DE5\u4F5C\u533A\u2026" : query ? "\u6CA1\u6709\u5339\u914D\u7684\u4F5C\u54C1" : "\u5DE5\u4F5C\u533A\u6682\u65E0\u53EF\u7F16\u8F91\u7684\u4F5C\u54C1") : h("div", { className: "dd-grid" }, matches.map(({ path, modified }) => {
-            const parts = path.split("/"), name = parts.pop().slice(0, -4);
-            return h(
-              "button",
-              {
-                key: path,
-                type: "button",
-                title: path,
-                "aria-pressed": selected === path,
-                disabled: busy,
-                onClick: () => select(path),
-                onDoubleClick: () => open(path),
-                onKeyDown: (e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    open(path);
-                  }
-                }
-              },
-              h(Preview, { path, m }),
-              h("span", null, name),
-              h("small", null, parts.join("/") || "\u5DE5\u4F5C\u533A", modified != null ? " \xB7 " + new Date(modified).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "")
-            );
-          })),
-          items?.skipped > 0 && h("small", { className: "dd-muted" }, "\u6709 " + items.skipped + " \u4E2A SVG \u65E0\u6CD5\u8BFB\u53D6\u6216\u7F16\u8F91"),
-          error && h("div", { className: "dd-error", role: "alert" }, error),
-          h("div", { className: "dd-dialog-actions" }, h("button", { onClick: close, disabled: busy }, "\u53D6\u6D88"), h("button", { disabled: busy || !selected, onClick: () => open(selected) }, busy ? "\u6253\u5F00\u4E2D\u2026" : "\u6253\u5F00"))
-        )
-      );
-    }
-    function Body({ sessionId, inputActions }) {
-      const m = model(sessionId), s = useSyncExternalStore(m.sub, () => m.s), host = useRef(), root = useRef(), drag = useRef(), popup = useRef(), input = useRef(), returnTo = useRef(), individual = useRef(null);
-      const [discard, setDiscard] = useState(null), [menu, setMenu] = useState(""), [dialog, setDialog] = useState(null), [view, setView] = useState({ scale: null, x: 0, y: 0 }), [colors, setColors] = useState(["#2463eb", "#111827", "#ef4444", "#f59e0b", "#16a34a"]), [flash, setFlash] = useState([]), [size, setSize] = useState({ w: 700, h: 500 });
-      const doc = m.doc, fit = Math.max(0.01, Math.min((size.w - 24) / doc.width, (size.h - 24) / doc.height)), scale = view.scale ?? fit;
-      const err = (e) => m.set({ status: e.message }), run = (fn) => {
-        try {
-          Promise.resolve(fn()).catch(err);
-        } catch (e) {
-          err(e);
-        }
-      };
-      useEffect(() => {
-        m.visibility(true);
-      }, [m]);
-      useEffect(() => {
-        void m.view().catch(() => {
-        });
-      }, [sessionId, s.revision, s.visible]);
-      useEffect(() => {
-        const el = host.current;
-        if (!el) return;
-        const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
-        ro.observe(el);
-        return () => ro.disconnect();
-      }, []);
-      useEffect(() => {
-        const el = host.current;
-        if (!el) return;
-        const consume = (e) => e.preventDefault();
-        el.addEventListener("wheel", consume, { passive: false });
-        return () => el.removeEventListener("wheel", consume);
-      }, []);
-      useEffect(() => {
-        drag.current = null;
-        setView({ scale: null, x: 0, y: 0 });
-        individual.current = null;
-      }, [sessionId, s.path]);
-      useEffect(() => {
-        if (s.aiStatus === "busy") cancel();
-      }, [s.aiStatus]);
-      useEffect(() => {
-        if (!s.changedIds?.length) {
-          setFlash([]);
-          return;
-        }
-        setFlash(s.changedIds);
-        const t = setTimeout(() => setFlash([]), 1600);
-        return () => clearTimeout(t);
-      }, [s.changedIds]);
-      useEffect(() => {
-        if (!menu && !dialog) return;
-        popup.current?.querySelector("input,button")?.focus();
-        const outside = (e) => {
-          if (menu && !popup.current?.contains(e.target) && !returnTo.current?.contains(e.target)) setMenu("");
-        };
-        document.addEventListener("pointerdown", outside);
-        return () => document.removeEventListener("pointerdown", outside);
-      }, [menu, dialog]);
-      useEffect(() => {
-        m.confirmDiscard = (message) => new Promise((resolve) => setDiscard({ message, resolve }));
-        return () => {
-          delete m.confirmDiscard;
-        };
-      }, [m]);
-      useEffect(() => () => discard?.resolve(false), [discard]);
-      useEffect(() => {
-        if (discard) popup.current?.querySelector("button")?.focus();
-      }, [discard]);
-      const resolveDiscard = (value) => {
-        discard.resolve(value);
-        setDiscard(null);
-        requestAnimationFrame(() => input.current?.focus() || returnTo.current?.focus());
-      };
-      const close = () => {
-        if (dialog?.busy) return;
-        setMenu("");
-        setDialog(null);
-        requestAnimationFrame(() => returnTo.current?.focus());
-      };
-      function openMenu(name, e) {
-        returnTo.current = e.currentTarget;
-        setMenu(menu === name ? "" : name);
-      }
-      function ask(title, value, save) {
-        setMenu("");
-        setDialog({ title, value, save, revision: s.revision, path: s.path });
-      }
-      async function confirmDialog(e, path) {
-        e?.preventDefault();
-        if (dialog.busy || m.s.aiWriteLock) return;
-        const current = dialog, value = path ?? input.current.value.trim();
-        const fail = (error) => setDialog((d) => d?.save === current.save ? { ...d, busy: false, error } : d);
-        if (!value) {
-          fail("\u8BF7\u8F93\u5165" + (dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u8DEF\u5F84\u6216\u540D\u79F0"));
-          return;
-        }
-        if (dialog.revision !== m.s.revision || dialog.path !== m.s.path && dialog.title !== "\u6253\u5F00\u4F5C\u54C1") {
-          fail("\u4F5C\u54C1\u5DF2\u53D8\u5316\uFF0C\u8BF7\u53D6\u6D88\u540E\u91CD\u65B0\u64CD\u4F5C");
-          return;
-        }
-        setDialog((d) => ({ ...d, busy: true, error: "" }));
-        try {
-          const result = await dialog.save(value);
-          if (result === false) {
-            fail(m.s.status || "\u672A\u5B8C\u6210\u64CD\u4F5C\uFF0C\u8BF7\u91CD\u8BD5");
-            return;
-          }
-          setDialog((d) => {
-            if (d?.save === current.save) {
-              requestAnimationFrame(() => returnTo.current?.focus());
-              return null;
-            }
-            return d;
-          });
-        } catch (e2) {
-          fail(e2.message || "\u64CD\u4F5C\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5");
-        }
-      }
-      function key(e) {
-        if (discard) {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            resolveDiscard(false);
-          }
-          if (e.key === "Tab") {
-            e.preventDefault();
-            const list = [...popup.current.querySelectorAll("button")];
-            list[(list.indexOf(document.activeElement) + 1) % list.length]?.focus();
-          }
-          return;
-        }
-        if (menu && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
-          e.preventDefault();
-          const items = [...popup.current.querySelectorAll("button:not(:disabled)")], i = items.indexOf(document.activeElement), n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
-          items[n]?.focus();
-          return;
-        }
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          drag.current = null;
-          m.set({ preview: null, erasePreview: null });
-          close();
-          return;
-        }
-        if (dialog && e.key === "Tab") {
-          const list = [...popup.current.querySelectorAll("input:not(:disabled),button:not(:disabled)")], i = list.indexOf(document.activeElement);
-          if (e.shiftKey && i === 0) {
-            e.preventDefault();
-            list.at(-1).focus();
-          } else if (!e.shiftKey && i === list.length - 1) {
-            e.preventDefault();
-            list[0].focus();
-          }
-          return;
-        }
-        if (dialog || e.target.matches("input,textarea")) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-          e.preventDefault();
-          run(() => e.shiftKey ? m.redo() : m.undo());
-        }
-        if (e.code === "Space") {
-          e.preventDefault();
-          if (!e.repeat) m.set({ spacePan: true });
-        }
-      }
-      function button(label, action, { glyph, active, disabled = false, allowDuringAI = false, ...extra } = {}) {
-        return h("button", { type: "button", title: label, "aria-label": label, ...active !== void 0 ? { "aria-pressed": active } : {}, disabled: disabled || (s.aiStatus === "busy" || s.aiWriteLock) && !allowDuringAI, onClick: action, ...extra }, glyph ? icon(glyph) : label);
-      }
-      function tool(label, name, glyph) {
-        return button(label, () => m.set({ tool: name }), { glyph, active: s.tool === name });
-      }
-      function point(e) {
-        const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(host.current.querySelector("[data-canvas]").getScreenCTM().inverse());
-        return { x: q.x, y: q.y };
-      }
-      function cancel() {
-        drag.current = null;
-        m.set({ preview: null, erasePreview: null });
-      }
-      function start(e) {
-        if (e.button !== 0 && e.button !== 1) return;
-        if (drag.current) return;
-        const p = point(e);
-        if (s.spacePan || s.tool === "pan" || e.button === 1) {
-          drag.current = { pan: true, client: { x: e.clientX, y: e.clientY }, view };
-          e.currentTarget.setPointerCapture(e.pointerId);
-          return;
-        }
-        if (s.aiWriteLock) return;
-        const id = e.target.closest("[data-id]")?.dataset.id;
-        let old = doc.objects.find((o) => o.id === id);
-        if (!e.target.closest("[data-canvas]")) return;
-        if (s.tool === "text") {
-          returnTo.current = e.currentTarget;
-          ask("\u6587\u5B57", "", (text) => m.commit({ ...m.doc, objects: [...m.doc.objects, { id: uid(), type: "text", x: p.x, y: p.y, text, fontSize: 28, stroke: "none", fill: s.color, strokeWidth: 0 }] }));
-          return;
-        }
-        let ids = [];
-        if (s.tool === "select" && !old) {
-          const el = host.current.querySelector("[data-canvas]");
-          const candidates2 = Array.from(el.querySelectorAll("[data-id]")).filter((x) => x.tagName.toLowerCase() === "path");
-          const found = candidates2.find((x) => {
-            try {
-              return x.isPointInStroke(new DOMPoint(e.clientX, e.clientY).matrixTransform(x.getScreenCTM().inverse()));
-            } catch {
-              return false;
-            }
-          });
-          if (found) {
-            const target = doc.objects.find((o) => o.id === found.dataset.id);
-            if (target) {
-              const group = m.selectionIds(target.id, individual.current === target.id);
-              if (group.length) {
-                m.select(group);
-                old = target;
-                ids = group;
-              }
-            }
-          }
-        }
-        if (s.tool === "select" && !old) {
-          m.select([]);
-          individual.current = null;
-          return;
-        }
-        if (s.tool === "select" && old) {
-          ids = ids.length ? ids : m.selectionIds(old.id, individual.current === old.id);
-          m.select(ids);
-        }
-        const d = { p, old, ids, id: uid(), pts: [p], revision: s.revision, path: s.path, tool: s.tool, objects: doc.objects };
-        drag.current = d;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        if (d.tool === "erase") eraseAt(d, p);
-      }
-      function move(e) {
-        const d = drag.current;
-        if (!d) return;
-        if (d.pan) {
-          setView({ ...d.view, x: d.view.x + e.clientX - d.client.x, y: d.view.y + e.clientY - d.client.y });
-          return;
-        }
-        if (d.revision !== m.s.revision || d.path !== m.s.path) {
-          cancel();
-          err(Error("\u753B\u5E03\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u64CD\u4F5C"));
-          return;
-        }
-        const p = point(e);
-        if (d.tool === "erase") {
-          eraseAt(d, p);
-          return;
-        }
-        const dx = p.x - d.p.x, dy = p.y - d.p.y;
-        d.delta = { dx, dy };
-        d.pts.push(p);
-        if (d.tool === "select") {
-          m.set({ preview: d.ids.map((id) => {
-            const o2 = doc.objects.find((o3) => o3.id === id);
-            return { ...o2, tx: (o2.tx ?? 0) + dx, ty: (o2.ty ?? 0) + dy };
-          }) });
-          return;
-        }
-        let o = { id: d.id, type: d.tool, x: d.p.x, y: d.p.y, stroke: s.color, fill: "none", strokeWidth: s.size };
-        if (d.tool === "circle") o.r = Math.hypot(dx, dy) || 1;
-        else if (d.tool === "rect") Object.assign(o, { x: Math.min(p.x, o.x), y: Math.min(p.y, o.y), width: Math.abs(dx) || 1, height: Math.abs(dy) || 1 });
-        else if (d.tool === "line") Object.assign(o, { x2: p.x, y2: p.y });
-        else if (d.tool === "arrow") {
-          const a = Math.atan2(dy, dx), n = Math.max(12, s.size * 3), x = p.x, y = p.y;
-          o = { ...o, type: "path", d: "M" + d.p.x + " " + d.p.y + " L" + x + " " + y + " M" + (x - n * Math.cos(a - 0.5)) + " " + (y - n * Math.sin(a - 0.5)) + " L" + x + " " + y + " L" + (x - n * Math.cos(a + 0.5)) + " " + (y - n * Math.sin(a + 0.5)) };
-        } else o = { ...o, type: "path", d: d.pts.map((q, i) => (i ? "L" : "M") + q.x.toFixed(2) + " " + q.y.toFixed(2)).join(" ") };
-        d.next = o;
-        m.set({ preview: o });
-      }
-      function end(e) {
-        const d = drag.current;
-        if (!d) return;
-        if (d.pan) {
-          drag.current = null;
-          return;
-        }
-        move(e);
-        if (drag.current !== d) return;
-        drag.current = null;
-        m.set({ preview: null, erasePreview: null });
-        if (d.revision !== m.s.revision || d.path !== m.s.path) return;
-        run(() => {
-          if (d.tool === "erase") {
-            if (d.changed) m.commit({ ...doc, objects: d.objects });
-            return;
-          }
-          if (d.tool === "select") {
-            if (d.delta && Math.abs(d.delta.dx) + Math.abs(d.delta.dy) > 0.1) m.transformSelection(d.delta, d.revision);
-            return;
-          }
-          if (d.next) m.commit({ ...doc, objects: [...doc.objects, d.next] }, [], d.tool);
-        });
-      }
-      function eraseAt(d, p) {
-        const from = d.last ?? p, radius = Math.max(8, s.size) / 2;
-        d.last = p;
-        const distance = (q) => {
-          const dx = p.x - from.x, dy = p.y - from.y, t = Math.max(0, Math.min(1, ((q.x - from.x) * dx + (q.y - from.y) * dy) / (dx * dx + dy * dy || 1)));
-          return Math.hypot(q.x - from.x - t * dx, q.y - from.y - t * dy);
-        };
-        d.objects = d.objects.flatMap((o) => {
-          const tx = o.tx ?? 0, ty = o.ty ?? 0, limit = radius + o.strokeWidth / 2, near2 = (q) => distance({ x: q.x + tx, y: q.y + ty }) <= limit;
-          if (o.type === "path" && /^\s*M\s*[-+\d.]/.test(o.d) && /^\s*M[-+0-9eE.,\s]+(?:L[-+0-9eE.,\s]+)*\s*$/.test(o.d)) {
-            const values = o.d.match(/[-+]?(?:\d*\.)?\d+(?:e[-+]?\d+)?/gi)?.map(Number) ?? [], points = [];
-            for (let i = 0; i + 1 < values.length; i += 2) points.push({ x: values[i], y: values[i + 1] });
-            let hit2 = false, parts = [], part = [];
-            const push = (q) => {
-              if (!part.length || Math.hypot(q.x - part.at(-1).x, q.y - part.at(-1).y) > 1e-3) part.push(q);
-            };
-            for (let i = 0; i < points.length; i++) {
-              const a = points[Math.max(0, i - 1)], b = points[i], count = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
-              for (let j = i ? 1 : 0; j <= count; j++) {
-                const q = { x: a.x + (b.x - a.x) * j / count, y: a.y + (b.y - a.y) * j / count };
-                if (near2(q)) {
-                  hit2 = true;
-                  if (part.length > 1) parts.push(part);
-                  part = [];
-                } else push(q);
-              }
-            }
-            if (part.length > 1) parts.push(part);
-            if (!hit2) return [o];
-            d.changed = true;
-            return parts.map((pts, i) => ({ ...o, id: i ? uid() : o.id, d: pts.map((q, k) => (k ? "L" : "M") + q.x.toFixed(3) + " " + q.y.toFixed(3)).join(" ") }));
-          }
-          const el = Array.from(host.current.querySelectorAll("[data-id]")).find((el2) => el2.dataset.id === o.id);
-          if (!el) return [o];
-          let hit = false;
-          if (typeof el.getTotalLength === "function") {
-            const len = el.getTotalLength(), count = Math.max(1, Math.ceil(len / 3));
-            for (let i = 0; i <= count && !hit; i++) hit = near2(el.getPointAtLength(len * i / count));
-          }
-          if (!hit && o.fill !== "none" && typeof el.isPointInFill === "function") {
-            const count = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 3));
-            for (let i = 0; i <= count && !hit; i++) hit = el.isPointInFill(new DOMPoint(from.x + (p.x - from.x) * i / count - tx, from.y + (p.y - from.y) * i / count - ty));
-          }
-          if (o.type === "text") {
-            const b = el.getBBox(), count = Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / 3));
-            for (let i = 0; i <= count && !hit; i++) {
-              const x = from.x + (p.x - from.x) * i / count - tx, y = from.y + (p.y - from.y) * i / count - ty;
-              hit = x >= b.x - radius && x <= b.x + b.width + radius && y >= b.y - radius && y <= b.y + b.height + radius;
-            }
-          }
-          if (hit) {
-            d.changed = true;
-            return [];
-          }
-          return [o];
-        });
-        m.set({ erasePreview: d.objects });
-      }
-      function object(o, preview = false) {
-        const p = Array.isArray(s.preview) ? s.preview.find((p2) => p2.id === o.id) : s.preview?.id === o.id ? s.preview : null;
-        if (!preview && p) o = p;
-        const selected = s.selected.includes(o.id), hot = flash.includes(o.id);
-        const common = { key: o.id, "data-id": o.id, transform: "translate(" + (o.tx ?? 0) + " " + (o.ty ?? 0) + ")", stroke: o.stroke, fill: o.gradient ? "url(#dsh-gradient-" + o.id + ")" : o.fill, strokeWidth: o.strokeWidth, opacity: o.opacity, strokeLinecap: "round", strokeLinejoin: "round", style: { outline: selected ? "2px dashed var(--dd-focus)" : hot ? "3px solid var(--dd-focus)" : void 0, outlineOffset: 3 }, onDoubleClick: (e) => {
-          e.stopPropagation();
-          if (m.s.aiWriteLock) return;
-          individual.current = o.id;
-          m.select(m.selectionIds(o.id, true));
-          if (o.type === "text") {
-            returnTo.current = e.currentTarget;
-            ask("\u7F16\u8F91\u6587\u5B57", o.text, (text) => m.transformSelection({ text }, s.revision));
-          }
-        } };
-        return o.type === "circle" ? h("circle", { ...common, cx: o.x, cy: o.y, r: o.r }) : o.type === "rect" ? h("rect", { ...common, x: o.x, y: o.y, width: o.width, height: o.height, rx: o.rx }) : o.type === "line" ? h("line", { ...common, x1: o.x, y1: o.y, x2: o.x2, y2: o.y2 }) : o.type === "path" ? h("path", { ...common, d: o.d }) : h("text", { ...common, x: o.x, y: o.y, fontSize: o.fontSize ?? 28 }, o.text);
-      }
-      function color(value) {
-        m.set({ color: value });
-        setColors((c) => [value, ...c.filter((x) => x !== value)].slice(0, 6));
-        if (s.selected.length) run(() => m.transformSelection((o) => o.type === "text" ? { fill: value } : { stroke: value }));
-      }
-      const menuAction = (label, fn) => button(label, () => {
-        setMenu("");
-        run(fn);
-      }, { role: "menuitem" });
-      const field = (title, value, save) => () => ask(title, value, save);
-      const fileMenu = h("div", { ref: popup, className: "dd-pop", role: "menu", "aria-label": "\u6587\u4EF6\u83DC\u5355" }, menuAction("\u65B0\u5EFA\u4F5C\u54C1", () => m.newDocument()), menuAction("\u6253\u5F00\u4F5C\u54C1", field("\u6253\u5F00\u4F5C\u54C1", "", (v) => m.open(v))), menuAction("\u4FDD\u5B58\u4F5C\u54C1", () => m.save()), menuAction("\u53E6\u5B58\u4E3A", field("\u53E6\u5B58\u4E3A", s.displayName.slice(0, -4) + " \u526F\u672C", (v) => m.save(v))), menuAction("\u91CD\u547D\u540D\u4F5C\u54C1", field("\u91CD\u547D\u540D\u4F5C\u54C1", s.displayName, (v) => m.rename(v))), menuAction("\u5BFC\u51FA SVG", () => download(toSVG(doc), filename2(s.displayName, "svg"))), menuAction("\u5BFC\u51FA PNG", () => downloadPNG(doc, filename2(s.displayName, "png"), m.set)), h("hr"), h("div", { className: "dd-muted" }, "\u6700\u8FD1\u4F5C\u54C1"), ...(s.recent ?? []).map((item) => {
-        const r = typeof item === "string" ? { path: item, name: item } : item;
-        return h("button", { key: r.path, type: "button", className: "dd-recent", role: "menuitem", title: r.path, onClick: () => {
-          close();
-          run(() => m.open(r.path));
-        } }, r.thumbnail ? h("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.thumbnail), alt: "", width: 56, height: 38 }) : h("span", { "aria-hidden": true }, "\u25A7"), h("span", null, r.name || r.path));
-      }), !(s.recent ?? []).length && h("p", { className: "dd-muted" }, "\u6682\u65E0\u6700\u8FD1\u4F5C\u54C1"));
-      const shapeMenu = h("div", { ref: popup, className: "dd-pop dd-shapes", role: "menu", "aria-label": "\u5F62\u72B6\u83DC\u5355" }, ...[["\u77E9\u5F62", "rect"], ["\u5706\u5F62", "circle"], ["\u76F4\u7EBF", "line"], ["\u7BAD\u5934", "arrow"]].map(([label, t]) => button(label, () => {
-        m.set({ tool: t });
-        close();
-      }, { active: s.tool === t, role: "menuitem" })));
-      const status = s.storageError || s.error || (s.aiStatus === "busy" || s.aiStatus === "error" ? s.aiNotice || s.notice || "\u5904\u7406\u4E2D\u2026" : (s.aiNotice?.startsWith("\u7ED8\u753B\u5DF2\u505C\u6B62") && s.changedIds.length ? s.aiNotice : s.status) || s.notice || "\u81EA\u52A8\u4FDD\u5B58");
-      const zoom = (f) => setView((v) => ({ ...v, scale: Math.max(0.05, Math.min(8, (v.scale ?? fit) * f)) }));
-      return h(
-        "section",
-        { ref: root, className: "dsh-drawing", "aria-label": "\u7ED8\u753B\u5DE5\u4F5C\u533A", "aria-busy": !!s.busy, onKeyDown: key, onKeyUp: (e) => {
-          if (e.code === "Space") m.set({ spacePan: false });
-        } },
-        h("style", null, css + theme),
-        h(
-          "header",
-          { className: "dd-toolbar" },
-          h("div", { className: "dd-group", role: "group", "aria-label": "\u5386\u53F2" }, button("\u64A4\u9500", () => m.undo(), { glyph: "undo", disabled: !s.canUndo }), button("\u91CD\u505A", () => m.redo(), { glyph: "redo", disabled: !s.canRedo })),
-          h("div", { className: "dd-group", role: "group", "aria-label": "\u7ED8\u753B\u5DE5\u5177" }, tool("\u9009\u62E9", "select", "select"), tool("\u753B\u7B14", "pen", "pen"), tool("\u6A61\u76AE\u64E6", "erase", "erase"), button("\u5F62\u72B6", (e) => openMenu("shape", e), { glyph: "shape", active: ["rect", "circle", "line", "arrow"].includes(s.tool), "aria-haspopup": "menu", "aria-expanded": menu === "shape" }), tool("\u6587\u5B57", "text", "text"), tool("\u5E73\u79FB", "pan", "pan")),
-          h("div", { className: "dd-file" }, button("\u4FDD\u5B58\u4F5C\u54C1", () => run(() => m.save()), { disabled: !!s.busy }), button("\u66F4\u591A\u64CD\u4F5C", (e) => openMenu("file", e), { glyph: "file", "aria-haspopup": "menu", "aria-expanded": menu === "file" }))
-        ),
-        h("div", { className: "dd-properties" }, h("input", { type: "color", value: s.color, "aria-label": "\u989C\u8272", disabled: s.aiWriteLock, onChange: (e) => color(e.target.value) }), h("div", { className: "dd-colors", "aria-label": "\u6700\u8FD1\u989C\u8272" }, ...colors.map((c) => h("button", { key: c, type: "button", title: c, "aria-label": "\u989C\u8272 " + c, "aria-pressed": s.color === c, className: "dd-swatch", style: { background: c }, onClick: () => color(c) }))), h("label", null, "\u7C97\u7EC6", h("input", { type: "range", min: 1, max: 40, value: s.size, "aria-label": "\u7B14\u753B\u7C97\u7EC6", disabled: s.aiWriteLock, onChange: (e) => m.set({ size: Number(e.target.value) }) })), h("svg", { width: 42, height: 28, "aria-label": s.size + " px \u7B14\u753B\u9884\u89C8" }, h("line", { x1: 8, x2: 34, y1: 14, y2: 14, stroke: s.color, strokeWidth: s.size, strokeLinecap: "round" }))),
-        h("main", { ref: host, className: "dd-workspace", onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: cancel, onLostPointerCapture: cancel, onWheel: (e) => {
-          if (e.ctrlKey || e.metaKey) zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-          else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
-        } }, h("svg", { "data-canvas": true, role: "img", "aria-label": "\u7ED8\u753B\u753B\u5E03", tabIndex: 0, xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 " + doc.width + " " + doc.height, width: doc.width * scale, height: doc.height * scale, style: { flexShrink: 0, background: "#fff", transform: "translate(" + view.x + "px," + view.y + "px)", touchAction: "none", cursor: s.tool === "pan" || s.spacePan ? "grab" : s.tool === "select" ? "default" : "crosshair" } }, ...doc.objects.some((o) => o.gradient) ? [h("defs", null, ...doc.objects.filter((o) => o.gradient).map((o) => {
-          const g = o.gradient;
-          return h(g.type === "linear" ? "linearGradient" : "radialGradient", { key: o.id, id: "dsh-gradient-" + o.id, gradientUnits: "objectBoundingBox", x1: g.x1 ?? 0, y1: g.y1 ?? 0, x2: g.x2 ?? 1, y2: g.y2 ?? 0, cx: g.cx ?? 0.5, cy: g.cy ?? 0.5, r: g.r ?? 0.5 }, ...g.stops.map((s2, i) => h("stop", { key: i, offset: s2.offset, stopColor: s2.color })));
-        }))] : [], ...(s.erasePreview ?? doc.objects).map((o) => object(o)), s.preview && !Array.isArray(s.preview) && s.tool !== "select" && object(s.preview, true), s.aiCursor && h("circle", { cx: s.aiCursor.x, cy: s.aiCursor.y, r: 7 / scale, fill: "var(--dsw-alias-link,#2563eb)", stroke: "#fff", strokeWidth: 2 / scale, pointerEvents: "none" })), !doc.objects.length && !s.preview && scale >= 0.3 && doc.width * scale >= 240 && doc.height * scale >= 64 && h("div", { className: "dd-empty", style: { "--dd-view-x": view.x + "px", "--dd-view-y": view.y + "px" } }, icon("pen"), h("span", null, "\u76F4\u63A5\u5728\u8FD9\u91CC\u753B\uFF0C\u6216\u544A\u8BC9 AI \u4F60\u60F3\u753B\u4EC0\u4E48"))),
-        s.selected.length > 0 && h("div", { className: "dd-selection" }, h("span", null, "\u5DF2\u9009 " + s.selected.length + " \u4E2A\u5BF9\u8C61"), button("\u8BA9AI\u4FEE\u6539", () => run(() => insertInstruction("\u8BF7\u4FEE\u6539\u7ED8\u753B\u753B\u5E03\u4E2D\u5F53\u524D\u9009\u4E2D\u7684\u5BF9\u8C61\uFF0C\u5177\u4F53\u8981\u6C42\u662F\uFF1A", inputActions))), button("\u5220\u9664\u9009\u4E2D\u5BF9\u8C61", () => run(() => {
-          m.commit({ ...doc, objects: doc.objects.filter((o) => !s.selected.includes(o.id)) });
-        }))),
-        flash.length > 0 && h("div", { className: "dd-notice", role: "status" }, s.aiNotice || s.notice || "AI \u5DF2\u66F4\u65B0\u753B\u5E03", button("\u64A4\u9500\u6B64\u6B21\u4FEE\u6539", () => {
-          if (m.s.revision === s.revision) m.undo();
-          setFlash([]);
-        }, { disabled: !s.canUndo })),
-        h("footer", null, s.aiOperation === "script" && h("div", { className: "dd-ai-controls", role: "group", "aria-label": "AI \u7ED8\u753B\u63A7\u5236", style: { display: "flex", gap: 4, alignItems: "center" } }, button("\u505C\u6B62", () => m.control("stop"), { allowDuringAI: true })), h("span", { role: "status", className: "dd-status", title: status }, status), h("div", { className: "dd-zoom" }, button("\u7F29\u5C0F", () => zoom(1 / 1.2), { allowDuringAI: true }), button("\u6062\u590D 100%", () => setView({ scale: 1, x: 0, y: 0 }), { allowDuringAI: true }), h("span", null, Math.round(scale * 100) + "%"), button("\u653E\u5927", () => zoom(1.2), { allowDuringAI: true }), button("\u9002\u5E94\u7A97\u53E3", () => setView({ scale: null, x: 0, y: 0 }), { glyph: "fit", allowDuringAI: true }))),
-        menu === "file" && fileMenu,
-        menu === "shape" && shapeMenu,
-        discard && h("div", { className: "dd-backdrop" }, h("div", { ref: popup, className: "dd-dialog", role: "alertdialog", "aria-modal": true, "aria-label": "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539" }, h("h2", null, "\u653E\u5F03\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\uFF1F"), h("p", null, "\u672A\u4FDD\u5B58\u7684\u4FEE\u6539\u5C06\u4E22\u5931\u3002"), h("div", { className: "dd-dialog-actions" }, button("\u4FDD\u7559\u4FEE\u6539", () => resolveDiscard(false)), button("\u653E\u5F03\u4FEE\u6539", () => resolveDiscard(true))))),
-        dialog?.title === "\u6253\u5F00\u4F5C\u54C1" && !discard && h(Gallery, { key: sessionId, m, popup, close, busy: dialog.busy, error: dialog.error, open: (path) => confirmDialog(null, path) }),
-        dialog && dialog.title !== "\u6253\u5F00\u4F5C\u54C1" && !discard && h("div", { className: "dd-backdrop", onPointerDown: (e) => {
-          if (e.target === e.currentTarget) close();
-        } }, h("form", { ref: popup, className: "dd-dialog", role: "dialog", "aria-modal": true, "aria-label": dialog.title, onSubmit: confirmDialog }, h("h2", null, dialog.title), h("label", null, dialog.title.includes("\u6587\u5B57") ? "\u6587\u5B57\u5185\u5BB9" : "\u4F5C\u54C1\u540D\u79F0", h("input", { ref: input, "aria-label": dialog.title, "aria-invalid": !!dialog.error, "aria-describedby": "dd-dialog-help-" + sessionId, defaultValue: dialog.value, disabled: dialog.busy, maxLength: dialog.title.includes("\u6587\u5B57") ? 1e4 : 4096 })), h("p", { id: "dd-dialog-help-" + sessionId, className: dialog.error ? "dd-error" : "dd-muted", role: dialog.error ? "alert" : void 0 }, dialog.error || (dialog.title.includes("\u6587\u5B57") ? "" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "" : "\u9ED8\u8BA4\u4FDD\u5B58\u5230 drawings/\uFF0C\u53EF\u4E0D\u586B\u6269\u5C55\u540D")), h("div", { className: "dd-dialog-actions" }, button("\u53D6\u6D88", close, { disabled: dialog.busy }), h("button", { type: "submit", disabled: dialog.busy }, dialog.busy ? "\u5904\u7406\u4E2D\u2026" : dialog.title === "\u6253\u5F00\u4F5C\u54C1" ? "\u6253\u5F00" : dialog.title === "\u53E6\u5B58\u4E3A" ? "\u4FDD\u5B58" : dialog.title === "\u91CD\u547D\u540D\u4F5C\u54C1" ? "\u91CD\u547D\u540D" : "\u5E94\u7528"))))
-      );
-    }
-    function filename2(path, ext) {
-      return (path || "drawing").split(/[\/]/).pop().replace(/.svg$/i, "") + "." + ext;
-    }
-    function download(data, name, type = "image/svg+xml") {
-      const url = URL.createObjectURL(new Blob([data], { type })), a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1e3);
-    }
-    function downloadPNG(doc, name, set) {
-      const url = URL.createObjectURL(new Blob([toSVG(doc)], { type: "image/svg+xml" })), img = new Image();
-      img.onload = () => {
-        try {
-          const c = document.createElement("canvas");
-          c.width = doc.width;
-          c.height = doc.height;
-          c.getContext("2d").drawImage(img, 0, 0);
-          c.toBlob((b) => b ? download(b, name, "image/png") : set({ status: "PNG \u5BFC\u51FA\u5931\u8D25" }), "image/png");
-        } catch {
-          set({ status: "PNG \u5BFC\u51FA\u5931\u8D25" });
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        set({ status: "PNG \u5BFC\u51FA\u5931\u8D25" });
-      };
-      img.src = url;
-    }
-    return Body;
   }
 
   // client.js
@@ -1560,10 +1682,7 @@
       ctx.effect(() => ctx.sidebarRightTabs.register({ id: key, kind, title: () => "\u7ED8\u753B", keepMounted: true, guide: [{ id: "drawing", order: 42, title: () => "\u7ED8\u753B", description: () => "\u8349\u7ED8\u5E76\u8BA9 AI \u5E2E\u4F60\u5B8C\u6210\u753B\u9762", icon }] }));
       ctx.effect(() => ctx.sidebarRight.registerCloseHandler(kind, (sid) => {
         const m = models.get(sid);
-        if (m) {
-          if (m.s.aiStatus === "busy") m.control("stop");
-          m.visibility(false);
-        }
+        if (m) m.visibility(false);
       }));
       function Entry({ sessionId }) {
         useEffect(() => {
@@ -1572,21 +1691,16 @@
           async function poll() {
             try {
               const j = await m.call("poll");
+              if (j.turnState) m.syncTurn?.(j.turnState);
               if (j.id && !stop) await deliverDrawingJob(m.call, j.id, async (verify) => {
-                if (j.args.action === "script" && !stop) {
-                  const current = m.snapshot();
-                  if (!j.turn || Object.keys(current).some((k) => j.turn[k] !== current[k])) return { code: "CANVAS_CHANGED", error: "\u753B\u5E03\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u786E\u8BA4" };
-                  m.visibility(true);
-                  show(sessionId);
-                  j.turn = m.snapshot();
-                }
-                let result = stop ? { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" } : await m.run(j, () => !stop, verify);
+                const job = { ...j, turnId: j.turnId ?? j.turnState?.id };
+                let result = stop ? { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" } : await m.run(job, () => !stop, verify);
                 if (stop) result = { error: "\u4F1A\u8BDD\u5DF2\u5207\u6362" };
-                if (result.success && ["state", "open", "draw"].includes(j.args.action)) {
+                if (result.success && ["state", "open", "new", "view"].includes(job.args.action)) {
                   m.visibility(true);
                   show(sessionId);
                 }
-                if (result.success && j.args.action === "close") {
+                if (result.success && job.args.action === "close") {
                   for (const tab of ctx.sidebarRight.tabsIn(sessionId).filter((t) => t.kind === kind)) ctx.sidebarRight.closeIn(sessionId, tab.id);
                   if (ctx.sidebarRight.tabsIn(sessionId).some((t) => t.kind === kind)) {
                     m.visibility(true);
@@ -1598,7 +1712,7 @@
             } catch (e) {
               if (!stop) m.set({ aiStatus: "error", aiNotice: e.message });
             } finally {
-              if (!stop) timer = setTimeout(poll, 700);
+              if (!stop) timer = setTimeout(poll, m.s.aiWriteLock ? 100 : 700);
             }
           }
           void m.view().catch((e) => m.set({ aiStatus: "error", aiNotice: e.message }));
@@ -1610,14 +1724,15 @@
         }, [sessionId]);
         return null;
       }
-      const Body = createDrawingUI(require2("react"), model, show, (text, actions) => actions?.insertText ? actions.insertText(text) !== false : !!actions?.insertQuote?.(text, { label: "\u5F53\u524D\u753B\u5E03", title: "\u5F53\u524D\u753B\u5E03", body: text }));
+      const primitives = require2("@deepseek-ai/dsh-client-ui-primitives/client");
+      const Body = createDrawingUI(require2("react"), model, show, (text, actions) => actions?.insertText ? actions.insertText(text) !== false : !!actions?.insertQuote?.(text, { label: "\u5F53\u524D\u753B\u5E03", title: "\u5F53\u524D\u753B\u5E03", body: text }), primitives);
       slot("conversation.session.header.actions", { id: key }, Entry);
       slot("conversation.hero.options", { id: key }, Entry);
       slot("sidebar.right.pane.tab", { key }, Body);
       slot("sidebar.right.pane.tab.title", { key }, ({ sessionId }) => {
         const m = model(sessionId);
         useSyncExternalStore(m.sub, () => m.s);
-        return h("span", null, m.s.displayName.replace(/\.svg$/i, "") || "\u7ED8\u753B");
+        return h("span", { title: m.s.path || "drawings/" + m.s.displayName }, m.s.displayName.replace(/\.svg$/i, "") || "\u7ED8\u753B");
       });
     } };
   } });

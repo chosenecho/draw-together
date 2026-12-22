@@ -1,0 +1,72 @@
+id: drawing-P02-standard-code
+level: L3
+title: standard 预设用绘画代码观察和局部修改
+plugins: [drawing]
+covers: [P02]
+preset: 标准模式
+steps:
+  - say: 查看当前画布的摘要。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      offered: [drawing_canvas, drawing_run_code]
+      tools:
+        - {name: drawing_canvas, args: {action: state}, result_contains: ['"width"', '"version"']}
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 用绘画代码画一个绿色圆和一个黄色矩形。
+    script:
+      - tool: drawing_run_code
+        args:
+          description: Add two editable shapes to the canvas
+          code: |
+            const r = await tools.drawing_canvas({action:"draw", objects:[
+              {type:"circle", x:180, y:180, r:70, fill:"#00aa00", stroke:"none", strokeWidth:0},
+              {type:"rect", x:420, y:140, width:160, height:100, fill:"#ffcc00", stroke:"none", strokeWidth:0}
+            ]});
+            inspect({changed:r.changedIds?.length ?? 0});
+    expect:
+      tools:
+        - {name: drawing_run_code, args: {description: Add two editable shapes to the canvas}}
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 读取完整几何，确认圆和矩形都可编辑。
+    script:
+      - {tool: drawing_canvas, args: {action: read, full: true}}
+    expect:
+      tools:
+        - {name: drawing_canvas, args: {action: read, full: true}, result_contains: ['"type":"circle"', '"type":"rect"', '"#00aa00"', '"#ffcc00"']}
+  - say: 只把圆改成红色，矩形保持不变。
+    script:
+      - tool: drawing_run_code
+        args:
+          description: Update only the circle while preserving the rectangle
+          code: |
+            const d = await tools.drawing_canvas({action:"read", full:true});
+            const circle = d.objects.find(o => o.type === "circle");
+            await tools.drawing_canvas({action:"update", id:circle.id, changes:{fill:"#e11d48"}});
+            const after = await tools.drawing_canvas({action:"read", full:true});
+            inspect({fills:after.objects.map(o => o.fill)});
+    expect:
+      tools:
+        - {name: drawing_run_code, args: {description: Update only the circle while preserving the rectangle}, result_contains: ['#e11d48', '#ffcc00']}
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 试提交一个包含非法图形的批次。
+    script:
+      - {tool: drawing_canvas, args: {action: draw, objects: [{type: circle, x: 700, y: 180, r: 30, fill: '#123456'}, {type: rect, x: 700, y: 240, width: -1, height: 30, fill: '#abcdef'}]}}
+    expect:
+      allow_tool_errors: true
+      tools:
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['"error"']}
+  - say: 检查非法批次没有留下部分修改。
+    script:
+      - tool: drawing_run_code
+        args:
+          description: Verify that the rejected batch left the canvas unchanged
+          code: |
+            const d = await tools.drawing_canvas({action:"read", full:true});
+            inspect(JSON.stringify({count:d.objects.length, fills:d.objects.map(o => o.fill)}));
+    expect:
+      tools:
+        - {name: drawing_run_code, args: {description: Verify that the rejected batch left the canvas unchanged}, result_contains: ['"count":2', '#e11d48', '#ffcc00']}

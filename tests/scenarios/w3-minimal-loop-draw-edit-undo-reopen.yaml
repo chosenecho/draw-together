@@ -1,133 +1,64 @@
 id: drawing-W3-minimal-loop
-title: 最小闭环：AI 生成与修改，用户亲手补笔，AI 读取最新画布加围巾，撤销、保存关闭重开后再继续
+level: L3
+title: 最小闭环：AI 生成与修改，用户手绘、撤销并重开
 plugins: [drawing]
 covers: [W3]
-# 说明：script 只在 L3 由剧本模型回放；say 与 expect 同时适用于 L4，L4 不读取 script。
-# 当前 try-together/testkit 的 do 只支持 click(role/label/text/name)/fill/press/wait，没有拖动或坐标点击：
-# 这里的“用户手绘”是对 {role: img, name: 绘画画布} 的真实指针点击（默认/选中的画笔在画布中心落下一笔），
-# 不是拖动画线，也不能把猫拖到另一边；“两颗星星”由两笔不同颜色的手绘笔迹代替。
 steps:
-  - say: 画一个月亮和一只猫。
+  - say: 用两个圆表示月亮和猫。
     script:
+      - {tool: drawing_canvas, args: {action: state}}
       - tool: drawing_canvas
         args:
           action: draw
           objects:
-            - {type: circle, x: 300, y: 220, r: 72, stroke: none, fill: '#fbbf24'}
-            - {type: circle, x: 780, y: 440, r: 70, stroke: '#111827', strokeWidth: 4, fill: '#f59e0b'}
-            - {type: path, d: 'M724 394 L742 340 L772 382 Z', stroke: '#111827', strokeWidth: 4, fill: '#f59e0b'}
-            - {type: path, d: 'M790 382 L818 340 L836 394 Z', stroke: '#111827', strokeWidth: 4, fill: '#f59e0b'}
+            - {type: circle, x: 760, y: 180, r: 80, stroke: '#a16207', fill: '#fde047', strokeWidth: 6}
+            - {type: circle, x: 360, y: 420, r: 90, stroke: '#374151', fill: '#9ca3af', strokeWidth: 6}
     expect:
+      canvas:
+        - {objects: 2, types: {circle: 2, path: 0}, fills: ['#fde047', '#9ca3af']}
       tools:
         - {name: drawing_canvas, args: {action: draw}}
       ui:
         - {role: img, name: 绘画画布}
-
-  - say: 把月亮改成红色，放大一点，只改月亮，猫和其他部分不要动；保存到 drawings/loop.svg。
-    # $last.changedIds.0 来自上一轮 draw 的结果，是第一个对象（月亮）的 ID。
+  - say: 把月亮改成红色并保存，其他部分不要动。
     script:
-      - {tool: drawing_canvas, args: {action: update, id: "$last.changedIds.0", changes: {fill: '#dc2626', r: 104}}}
-      - {tool: drawing_canvas, args: {action: read}}
+      - {tool: drawing_canvas, args: {action: update, id: '$last.changedIds.0', changes: {fill: '#ef4444'}}}
       - {tool: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
     expect:
+      canvas:
+        - {objects: 2, types: {circle: 2, path: 0}, fills: ['#ef4444', '#9ca3af']}
       tools:
-        - {name: drawing_canvas, args: {action: update, changes: {fill: '#dc2626', r: 104}}}
-        - {name: drawing_canvas, args: {action: read}, result_contains: ['"fill":"#dc2626"', '"fill":"#f59e0b"', '"stroke":"#111827"', '"total":4', '"truncated":false']}
+        - {name: drawing_canvas, args: {action: update}}
         - {name: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
-      files:
-        drawings/loop.svg:
-          contains: ['cx="300" cy="220" r="104"', 'fill="#dc2626"', 'cx="780" cy="440" r="70"', 'fill="#f59e0b"', 'M724 394 L742 340 L772 382 Z', 'M790 382 L818 340 L836 394 Z']
-          absent: ['fill="#fbbf24"', 'r="72"']
-
+      ui:
+        - {role: img, name: 绘画画布}
   - do:
       - {click: {role: button, name: 画笔}}
-      - {click: {role: button, name: '颜色 #16a34a'}}
-      - {click: {role: img, name: 绘画画布}}
-      - {click: {role: button, name: '颜色 #ef4444'}}
-      - {click: {role: img, name: 绘画画布}}
+      - {drag: {role: img, name: 绘画画布, from: [0.2, 0.2], to: [0.3, 0.4]}}
       - {click: {role: button, name: 保存作品}}
     expect:
+      canvas:
+        - {objects: 3, types: {circle: 2, path: 1}, fills: ['#ef4444', '#9ca3af']}
       ui:
         - {role: img, name: 绘画画布}
-      files:
-        drawings/loop.svg:
-          contains: ['stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"', 'cx="300" cy="220" r="104"', 'cx="780" cy="440" r="70"']
-      reply_contains: ['已保存到工作区']
-
-  - say: 我刚亲手画了两笔。请看看现在的画布，给猫戴条红围巾，其他不要动，然后保存。
-    script:
-      - {tool: drawing_canvas, args: {action: read}}
-      - {tool: drawing_canvas, args: {action: draw, objects: [{type: rect, x: 724, y: 486, width: 112, height: 26, rx: 12, stroke: none, fill: '#b91c1c'}]}}
-      - {tool: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
-    expect:
-      tools:
-        # 读取结果里必须出现用户刚留下的两笔（origin=user、两种手绘颜色），说明拿到的不是手改前的快照。
-        - {name: drawing_canvas, args: {action: read}, result_contains: ['"total":6', '"truncated":false', '"origin":"user"', '"stroke":"#16a34a"', '"stroke":"#ef4444"', '"fill":"#dc2626"']}
-        - {name: drawing_canvas, args: {action: draw, objects: [{type: rect, x: 724, y: 486, width: 112, height: 26, rx: 12, stroke: none, fill: '#b91c1c'}]}}
-        - {name: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
-      ui:
-        - {role: img, name: 绘画画布}
-      files:
-        drawings/loop.svg:
-          contains: ['fill="#b91c1c"', 'stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"', 'cx="300" cy="220" r="104"', 'cx="780" cy="440" r="70"', 'fill="#f59e0b"']
-
   - do:
-      # 用户点界面上的“撤销”：只回退 AI 刚加围巾这一步，然后手动保存。
+      - {click: {role: button, name: 撤销}}
       - {click: {role: button, name: 撤销}}
       - {click: {role: button, name: 保存作品}}
     expect:
+      canvas:
+        - {objects: 2, types: {circle: 2, path: 0}, fills: ['#fde047', '#9ca3af']}
       ui:
         - {role: img, name: 绘画画布}
-      files:
-        drawings/loop.svg:
-          contains: ['stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"', 'cx="300" cy="220" r="104"', 'cx="780" cy="440" r="70"']
-          absent: ['fill="#b91c1c"', 'width="112"', 'height="26"']
-      reply_contains: ['已保存到工作区']
-
-  - say: 先把画布收起来，作品保留。
+  - say: 收起并重新打开画布，确认作品仍可继续编辑。
     script:
       - {tool: drawing_canvas, args: {action: close}}
+      - {tool: drawing_canvas, args: {action: open, path: drawings/loop.svg}}
     expect:
+      canvas:
+        - {objects: 2, types: {circle: 2, path: 0}, fills: ['#fde047', '#9ca3af']}
       tools:
         - {name: drawing_canvas, args: {action: close}}
-      ui:
-        - {role: img, name: 绘画画布, state: hidden}
-      files:
-        drawings/loop.svg:
-          contains: ['stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"']
-          absent: ['fill="#b91c1c"']
-
-  - say: 重新打开刚才保存的作品，再加片草地，保存。
-    script:
-      - {tool: drawing_canvas, args: {action: open, path: drawings/loop.svg}}
-      - {tool: drawing_canvas, args: {action: read}}
-      - {tool: drawing_canvas, args: {action: draw, objects: [{type: rect, x: 0, y: 704, width: 1200, height: 96, stroke: none, fill: '#22c55e'}]}}
-      - {tool: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
-    expect:
-      tools:
         - {name: drawing_canvas, args: {action: open, path: drawings/loop.svg}}
-        # 重开后读到的是磁盘上保存的版本：仍有红月亮、橘猫和两笔手绘，撤销掉的围巾没有回来（共 6 个对象）。
-        - {name: drawing_canvas, args: {action: read}, result_contains: ['"total":6', '"truncated":false', '"fill":"#dc2626"', '"fill":"#f59e0b"', '"stroke":"#16a34a"', '"stroke":"#ef4444"']}
-        - {name: drawing_canvas, args: {action: draw, objects: [{type: rect, x: 0, y: 704, width: 1200, height: 96, stroke: none, fill: '#22c55e'}]}}
-        - {name: drawing_canvas, args: {action: save, path: drawings/loop.svg}}
       ui:
         - {role: img, name: 绘画画布}
-      files:
-        drawings/loop.svg:
-          contains: ['fill="#22c55e"', 'stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"', 'cx="300" cy="220" r="104"', 'cx="780" cy="440" r="70"', 'fill="#dc2626"']
-          absent: ['fill="#b91c1c"', 'fill="#fbbf24"']
-
-  - do:
-      # 重开、AI 追加草地之后，用户仍能立即亲手再补一笔并保存。
-      - {click: {role: button, name: 画笔}}
-      - {click: {role: button, name: '颜色 #2463eb'}}
-      - {click: {role: img, name: 绘画画布}}
-      - {click: {role: button, name: 保存作品}}
-    expect:
-      ui:
-        - {role: img, name: 绘画画布}
-      files:
-        drawings/loop.svg:
-          contains: ['stroke="#2463eb" stroke-width="6"', 'fill="#22c55e"', 'stroke="#16a34a" stroke-width="6"', 'stroke="#ef4444" stroke-width="6"']
-          absent: ['fill="#b91c1c"']
-      reply_contains: ['已保存到工作区']

@@ -24,26 +24,6 @@ function measure(doc){
 function near([x,y,w,h],[a,b,c,d],gap=0){
   return x<=a+c+gap&&a<=x+w+gap&&y<=b+d+gap&&b<=y+h+gap
 }
-function union([x,y,w,h],[a,b,c,d]){
-  const left=Math.min(x,a),top=Math.min(y,b)
-  return [left,top,Math.max(x+w,a+c)-left,Math.max(y+h,b+d)-top]
-}
-// Nearby pen strokes are suggestions only. Never change grouping or selection.
-function candidates(items){
-  const groups=[]
-  for(const item of items){
-    const group={bounds:item.bounds,labels:[item.label]}
-    for(let i=groups.length-1;i>=0;i--){
-      if(!near(groups[i].bounds,group.bounds,24))continue
-      group.bounds=union(groups[i].bounds,group.bounds)
-      group.labels.push(...groups[i].labels)
-      groups.splice(i,1)
-    }
-    groups.push(group)
-  }
-  return groups
-}
-
 function mark(ctx,items,[x,y,w,h]){
   const sx=ctx.canvas.width/w,sy=ctx.canvas.height/h,used=[]
   ctx.font='bold 15px sans-serif'
@@ -73,10 +53,18 @@ function mark(ctx,items,[x,y,w,h]){
   }
 }
 
-// W1 candidate budget, to be calibrated by real-model runs: a page must fit both limits.
+// One page must fit both object-count and serialized-byte limits.
 // Bytes are the UTF-8 size of the page's serialized objects once; explicit limit can only narrow a page.
 export const OBSERVE_BUDGET=Object.freeze({objects:1000,bytes:128*1024})
 const utf8=new TextEncoder()
+const editableFields=['id','type','x','y','r','width','height','rx','x2','y2','d','text','fontSize','stroke','fill','strokeWidth','opacity','gradient','tx','ty']
+function editableObject(object,label,bounds){
+  const result={}
+  for(const field of editableFields)if(Object.hasOwn(object,field))result[field]=object[field]
+  result.label=label
+  result.bounds=bounds
+  return result
+}
 export function paginate(items,offset=0,limit,budget=OBSERVE_BUDGET){
  if(!Number.isInteger(offset)||offset<0||(limit!==undefined&&(!Number.isInteger(limit)||limit<1||limit>500)))throw Error('分页参数无效')
  if(!Number.isInteger(budget.objects)||budget.objects<1||!Number.isInteger(budget.bytes)||budget.bytes<1)throw Error('观察预算无效')
@@ -124,17 +112,13 @@ export async function observeDrawing(doc,args,budget=OBSERVE_BUDGET){
   const ids=args.ids&&new Set(args.ids)
   if(ids&&doc.objects.filter(o=>ids.has(o.id)).length!==ids.size)throw Error('找不到指定的图形')
   if(cached?.doc!==doc)cached=measure(doc)
-  const batch=doc.lastStroke?.batch
-  const summary=args.full!==undefined&&!args.full&&!ids,items=[]
+  const summary=args.full===false||(!ids&&args.full!==true),items=[]
   doc.objects.forEach((o,i)=>{
     const bounds=cached.bounds[i]
     if(ids&&!ids.has(o.id)||args.region&&!near(bounds,region))return
-    const {id,type,stroke,fill,origin='unknown',editedBy,strokeBatch,groupId,order}=o
-    const info=summary?{id,type,stroke,fill,origin,editedBy,strokeBatch,groupId,order}:o
-    items.push({...info,label:i+1,bounds})
+    items.push(summary?{id:o.id,type:o.type,label:i+1,bounds}:editableObject(o,i+1,bounds))
   })
-  const recent=items.filter(o=>batch&&o.strokeBatch===batch)
   const page=paginate(items,args.offset??0,args.limit??undefined,budget)
   const image=await render(cached,region,args.labels,items)
-  return {...image,region,...page,document:{width,height,objects:page.objects},recentPen:recent.map(o=>o.label),candidates:candidates(recent)}
+  return { ...image, width, height, version:doc.version??0, region, ...page }
 }

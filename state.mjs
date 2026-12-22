@@ -1,6 +1,6 @@
+import {exportDrawing} from './ui.mjs'
 import {observeDrawing} from './observe.mjs'
 import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
-import {expandProgram} from './program.mjs'
 
 const token=()=>crypto.randomUUID()
 
@@ -79,16 +79,22 @@ function checkFields(values,type,creating){
 }
 function patch(o,{id,groupId,...changes}){return {...o,...changes}}
 
-// Timers, pacing and wall clock are injectable so tests can advance them explicitly instead of sleeping.
+// Timers and wall clock are injectable so tests can advance autosave explicitly.
 export function createDrawingModel(sid,{
-  sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
   schedule=(fn,ms)=>setTimeout(fn,ms),
   cancel=id=>clearTimeout(id),
   clock=()=>Date.now(),
 }={}){
   let doc=createDocument(), history=[doc], cursor=0, io=Promise.resolve(), timer, generation=token(), restored=false
-  let s={path:'',displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,tool:'pen',size:6,aiWriteLock:false,aiOperation:'',
-    status:'',zoom:1,color:'#2463eb',selected:[],recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
+  // A hand gesture and an AI turn are separate from an individual operation.
+  // The former only delays the first AI write. The latter keeps the edit lock
+  // after that write, while observations can continue in the same turn.
+  let handDepth=0, operationBusy=false, handWaiters=new Set()
+  let lockOwner=null
+  const turns=new Map()
+  const historyOwners=new WeakMap()
+  let s={path:'',generation,displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,saveConflict:false,tool:'pen',size:6,aiWriteLock:false,
+    status:'',zoom:1,color:'#2463eb',recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
   const listeners=new Set()
   function set(values){s={...s,...values,canUndo:cursor>0,canRedo:cursor+1<history.length};listeners.forEach(f=>f())}
   function sub(f){listeners.add(f);return ()=>listeners.delete(f)}
@@ -103,7 +109,7 @@ export function createDrawingModel(sid,{
       doc=restoreGroups(saved.document)
       history=[doc]
       restored=!!saved.dirty
-      set({path,input:path,displayName,fileVersion:saved.fileVersion??'',dirty:restored,
+      set({path,input:path,displayName,fileVersion:saved.fileVersion??'',dirty:restored,saveConflict:!!saved.saveConflict,
         revision:Math.max(doc.version||0,saved.revision||0),recent:recentWorks(saved.recent),
         status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
     }
@@ -111,8 +117,8 @@ export function createDrawingModel(sid,{
   function stash(){
     if(!storageKey)return
     try{
-      const {path,displayName,fileVersion,dirty,recent,revision}=s
-      localStorage.setItem(storageKey,JSON.stringify({document:doc,path,displayName,fileVersion,dirty,recent,revision,generation}))
+      const {path,displayName,fileVersion,dirty,saveConflict,recent,revision}=s
+      localStorage.setItem(storageKey,JSON.stringify({document:doc,path,displayName,fileVersion,dirty,saveConflict,recent,revision,generation}))
       if(s.storageError)set({storageError:''})
     }catch{set({storageError:'本地草稿保存失败，修改仍保留在当前页面，请保存到工作区'})}
   }
@@ -121,25 +127,41 @@ export function createDrawingModel(sid,{
     set({recent:[item,...s.recent.filter(r=>r.path!==path)].slice(0,maxRecent)})
     stash()
   }
-  function autosave(){
+  function autosave(delay=700){
     cancel(timer)
-    if(s.aiStatus==='busy')return
+    if(s.aiWriteLock)return
     if(restored||!s.dirty)return
-    timer=schedule(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},700)
+    timer=schedule(()=>{if(s.dirty)void save(undefined,false).catch(()=>{})},delay)
   }
   async function call(action,data={}){
     const r=await fetch('/dsh-drawing',{method:'POST',headers:{'Content-Type':'application/json','X-DSH-Drawing':'1'},body:JSON.stringify({sessionId:sid,action,...data})})
     if(!r.ok)throw Error('绘画连接失败')
     const v=await r.json()
-    if(v.error)throw Error(v.error)
+    if(v.error)throw Object.assign(Error(v.error),v.code?{code:v.code}:{})
     return v
   }
-  function change(next,selected=[]){
+  function change(next){
     doc={...next,version:s.revision+1}
-    set({dirty:true,revision:doc.version,status:'未保存',selected,changedIds:[]})
+    set({dirty:true,revision:doc.version,status:'未保存',changedIds:[]})
     stash();autosave()
   }
-  function commit(next,selected=[],source='user',mergeHistory=false){
+  function withoutTurn(base,ai,hand){
+    const current=new Map(hand.objects.map(o=>[o.id,o]))
+    const objects=[]
+    for(const original of base.objects){
+      const before=ai.get(original.id),after=current.get(original.id)
+      if(!before||before===after)objects.push(original)
+      else if(after){
+        // Keep manual edits without carrying over unrelated AI changes.
+        const edited={...original,editedBy:after.editedBy}
+        for(const key of Object.keys(after))if(after[key]!==before[key])edited[key]=after[key]
+        objects.push(edited)
+      }
+    }
+    for(const o of hand.objects)if(!ai.has(o.id))objects.push(o)
+    return {...hand,objects}
+  }
+  function commit(next,source='user',mergeHistory=false,turn,acquire){
     if(s.aiWriteLock&&source!=='ai')throw Error('AI 正在绘画，请等待任务结束或停止后再编辑')
     const prior=new Map(doc.objects.map(o=>[o.id,o]))
     const now=clock(),last=doc.lastStroke
@@ -153,81 +175,93 @@ export function createDrawingModel(sid,{
       return {...o,origin,strokeBatch,editedBy:actor,order:prev?prev.order:s.revision+1}
     })}
     validateDocument(next)
-    if(mergeHistory&&cursor===history.length-1)history[cursor]=next
-    else{history=history.slice(0,cursor+1);history.push(next);if(history.length>51)history.shift();cursor=history.length-1}
-    change(next,selected)
+    acquire?.()
+    history=history.slice(0,cursor+1)
+    // Only merge a live snapshot. Undo followed by a new stroke can reuse
+    // the previous turn's numeric position for an unrelated edit.
+    if(mergeHistory&&turn){
+      let index=cursor
+      while(index>0&&!historyOwners.has(history[index]))index--
+      if(index>0&&historyOwners.get(history[index])===turn){
+        if(index<cursor){
+          // Move the whole turn to its latest commit. Replay intervening
+          // hand changes on the pre-turn canvas, keeping each step separate.
+          const base=history[index-1]
+          const ai=new Map(history[index].objects.map(o=>[o.id,o]))
+          for(let i=index+1;i<=cursor;i++)history[i]=withoutTurn(base,ai,history[i])
+        }
+        history.splice(index,1)
+      }
+    }
+    if(source==='ai')historyOwners.set(next,turn??null)
+    history.push(next)
+    if(history.length>51)history.shift()
+    cursor=history.length-1
+    change(next)
   }
   function undo(internal=false){if(s.aiWriteLock&&!internal)return false;if(s.canUndo)change(history[--cursor]);return true}
   function redo(internal=false){if(s.aiWriteLock&&!internal)return false;if(s.canRedo)change(history[++cursor]);return true}
-  function selectionIds(id,individual=false){
-    const target=doc.objects.find(o=>o.id===id)
-    if(!target)return []
-    if(individual||!target.groupId)return [id]
-    return doc.objects.filter(o=>o.groupId===target.groupId).map(o=>o.id)
-  }
-  function select(ids){
-    const known=new Set(doc.objects.map(o=>o.id))
-    set({selected:[...new Set(ids)].filter(id=>known.has(id))})
-  }
-  function transformSelection(changes,revision=s.revision){
-    if(revision!==s.revision)throw Error('画布已变化，请重新选择')
-    const ids=new Set(s.selected)
-    if(!ids.size)return false
-    const objects=doc.objects.map(o=>{
-      if(!ids.has(o.id))return o
-      const delta=typeof changes==='function'?changes({...o}):changes
-      const {dx,dy,...props}=delta
-      if(dx!==undefined)props.tx=(o.tx??0)+dx
-      if(dy!==undefined)props.ty=(o.ty??0)+dy
-      return patch(o,props)
-    })
-    commit({...doc,objects},s.selected)
+  // Used by the text editor. The internal object ID is sufficient for a direct
+  // edit and does not create a persistent selection state in the UI.
+  function updateObject(id,changes,revision=s.revision){
+    if(revision!==s.revision)throw Error('画布已变化，请重新读取')
+    const index=doc.objects.findIndex(o=>o.id===id)
+    if(index<0)throw Object.assign(Error('找不到目标图形'),{code:'TARGET_NOT_FOUND'})
+    checkFields(changes,doc.objects[index].type,false)
+    const objects=[...doc.objects]
+    objects[index]=patch(objects[index],changes)
+    commit({...doc,objects})
     return true
   }
   function serial(work){const next=io.then(work,work);io=next.catch(()=>{});return next}
-  async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false){
-    if(s.aiWriteLock)throw Error('AI 正在绘画，请等待任务结束或停止后再保存')
+  async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false,ownedTurn,copy=false){
+    const locked=()=>s.aiWriteLock&&(!ownedTurn||lockOwner!==ownedTurn)
+    if(locked())throw Error('AI 正在绘画，请等待任务结束或停止后再保存')
     path=path?.trim()||s.path||'drawings/'+s.displayName
     if(!keepDirectory&&path!==s.path&&!path.includes('/')&&!path.includes(String.fromCharCode(92)))path='drawings/'+path
     if(!path.toLowerCase().endsWith('.svg'))path+='.svg'
+    if(copy&&path===s.path)throw Error('另存为需选择不同于原件的路径')
     cancel(timer)
     const requestGeneration=generation, requestPath=s.path
     return serial(async()=>{
-      if(!active()||generation!==requestGeneration||requestPath!==s.path)throw Error('作品或视图已切换，保存已取消')
+      if(locked()||!active()||generation!==requestGeneration||requestPath!==s.path)throw Error('作品或视图已切换，保存已取消')
       if(expectedRevision!==undefined&&s.revision!==expectedRevision)throw Error('画布已变化，保存已取消')
       const snapshot=doc, version=path===s.path?s.fileVersion:''
       set({busy:true,status:'正在保存…'})
       try{
-        const out=await call('save',{path,document:snapshot,version})
-        set({path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,
+        const out=await call('save',{path,document:snapshot,version,turnId:ownedTurn?.id})
+        if(copy||ownedTurn&&requestPath&&path!==requestPath){
+          generation=token()
+          if(ownedTurn)ownedTurn.generation=generation
+        }
+        set({generation,path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,saveConflict:false,
           status:snapshot===doc?'已保存到工作区':'有新修改未保存'})
         if(manual)restored=false
         remember(path,snapshot)
         await view().catch(()=>{})
         autosave()
         return out
-      }catch(e){set({status:(manual?'保存失败：':'自动保存失败：')+e.message});stash();throw e}
+      }catch(e){
+        if(['SAVE_CONFLICT','VERSION_CONFLICT','FILE_VERSION_CONFLICT','VERSION_MISMATCH'].includes(e?.code)||
+          /版本冲突|文件版本已变化|文件已存在|version.*(?:conflict|change|mismatch)|(?:conflict|change|mismatch).*version|file.*exists/i.test(e?.message||'')){
+          e.code='SAVE_CONFLICT'
+          set({dirty:true,saveConflict:true,status:'保存冲突'})
+        }else set({status:(manual?'保存失败：':'自动保存失败：')+e.message})
+        stash();throw e
+      }
       finally{set({busy:false})}
     })
   }
-  async function rename(name){
-    try{
-      const stem=name?.trim().replace(/\.svg$/i,'').trim()
-      if(!stem||/[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(stem))throw Error('请输入有效的作品名称，不要包含路径')
-      const path=s.path.slice(0,s.path.length-filename(s.path).length)+stem+'.svg'
-      if(path===s.path)return false
-      const old=s.path
-      const out=await save(path,true,undefined,()=>true,!!s.path)
-      if(old&&!s.dirty)set({status:'已另存为 '+s.displayName+'，原文件已保留'})
-      return out
-    }catch(e){set({status:'改名失败：'+e.message});throw e}
-  }
-  function reset(next,path='',fileVersion=''){
+  function reset(next,path='',fileVersion='',owner){
     cancel(timer)
     doc={...next,version:s.revision+1}
     history=[doc];cursor=0;generation=token();restored=false
-    set({path,input:path,displayName:filename(path)||defaultName(),fileVersion,revision:doc.version,dirty:false,
-      selected:[],preview:null,erasePreview:null,changedIds:[],aiStatus:'',aiNotice:'',status:path?'已打开工作区作品':'已新建画布'})
+    if(lockOwner)lockOwner.locked=false
+    lockOwner=null
+    if(owner)owner.generation=generation
+    handWaiters.forEach(resolve=>resolve()); handWaiters.clear()
+    set({path,generation,viewCommand:null,input:path,displayName:filename(path)||defaultName(),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
+      preview:null,erasePreview:null,changedIds:[],aiStatus:'',aiNotice:'',aiWriteLock:false,status:path?'已打开工作区作品':'已新建画布'})
     if(path)remember(path,doc)
     else stash()
   }
@@ -241,7 +275,25 @@ export function createDrawingModel(sid,{
     void view().catch(()=>{})
     return true
   }
-  async function open(path,active=()=>true,internal=false){
+  async function confirmSwitch(message,turn,verify){
+    const ask=api.confirmDiscard||globalThis.confirm
+    if(!ask)return false
+    if(!turn)return ask(message)
+    // The normal polling loop is awaiting this job while the modal is open.
+    // Recheck its claim until an answer, local stop, expiry or disconnect.
+    let timer,done=false
+    const interrupted=new Promise((_,reject)=>{
+      turn.cancelConfirmation=()=>reject(turnError(turn)??Error('操作已取消'))
+      async function check(){
+        try{await verify()}catch(error){reject(error);return}
+        if(!done)timer=setTimeout(check,500)
+      }
+      if(verify)timer=setTimeout(check,500)
+    })
+    try{return await Promise.race([ask(message),interrupted])}
+    finally{done=true;clearTimeout(timer);delete turn.cancelConfirmation}
+  }
+  async function open(path,active=()=>true,internal=false,turn,verify){
     if(s.aiWriteLock&&!internal)throw Error('AI 正在绘画，请先停止任务再打开其他作品')
     path=path?.trim()
     if(!path)throw Error('请输入工作区中的 SVG 文件路径')
@@ -249,14 +301,16 @@ export function createDrawingModel(sid,{
     return serial(async()=>{
       const current=()=>active()&&(internal||!s.aiWriteLock)&&doc===before&&generation===requestGeneration&&requestPath===s.path
       if(!current())throw Error('作品已切换，请重新打开')
-      if(s.dirty&&!await (api.confirmDiscard||globalThis.confirm)('当前修改尚未保存，仍要打开其他作品吗？'))return false
+      if(s.dirty&&!await confirmSwitch('当前修改尚未保存，仍要打开其他作品吗？',turn,verify))return false
+      if(verify)await verify()
       if(!current())throw Error('作品已变化，请重新打开')
       cancel(timer)
       set({busy:true,status:'正在打开…',preview:null})
       try{
         const v=await call('load',{path})
+        if(verify)await verify()
         if(!current())throw Error('操作期间会话、画布或视图已更改，请重新打开')
-        reset(restoreGroups(v.document),path,v.version)
+        reset(restoreGroups(v.document),path,v.version,turn)
         const opened=generation
         await view().catch(()=>{})
         return active()&&generation===opened
@@ -266,12 +320,82 @@ export function createDrawingModel(sid,{
   }
   function visibility(visible){
     // Showing or hiding the panel only changes the view. It must not replace the document generation or stale AI work.
+    if(!visible)for(const turn of turns.values()){
+      if(turn.active&&turn.generation===generation)turn.hidden=true
+    }
     if(s.visible!==visible){set({visible});stash();void view().catch(()=>{})}
   }
+  function beginHand(){
+    handDepth++
+    return true
+  }
+  function endHand(){
+    if(handDepth>0)handDepth--
+    if(!handDepth){handWaiters.forEach(resolve=>resolve());handWaiters.clear()}
+    return true
+  }
+  function waitForHand(){
+    if(!handDepth)return Promise.resolve()
+    return new Promise(resolve=>handWaiters.add(resolve))
+  }
+  function currentTurn(id){
+    if(id===undefined||id===null||id==='')return null
+    let turn=turns.get(id)
+    if(!turn){
+      turn={id,generation,active:true,stopped:false,locked:false}
+      turns.set(id,turn)
+    }
+    return turn
+  }
+  function turnError(turn){
+    if(turn?.stopped)return Object.assign(Error('本轮绘画已停止'),{code:'TURN_STOPPED'})
+    if(turn&&!turn.active)return Object.assign(Error('本轮绘画已结束'),{code:'TURN_ENDED'})
+    if(turn&&(turn.invalidWork||turn.generation!==generation))return Object.assign(Error('作品已切换，本轮绘画已失效'),{code:'WORK_CHANGED'})
+  }
+  function releaseTurn(turn){
+    if(!turn)return
+    turn.cancelConfirmation?.()
+    turn.locked=false
+    if(lockOwner===turn){
+      lockOwner=null
+      if(s.aiWriteLock)set({aiWriteLock:false})
+      autosave(0)
+    }
+    handWaiters.forEach(resolve=>resolve());handWaiters.clear()
+  }
+  function syncTurn({id,active=true,stopped=false}={}){
+    if(id===undefined||id===null||id==='')return false
+    const known=turns.has(id)
+    const turn=currentTurn(id)
+    if(turn.generation!==generation)return false
+    // DSH has one active turn per session. The panel may miss an old
+    // active:false between polls, so a newly seen turn ends every older
+    // active turn and releases any edit lock they still held.
+    if(!known)for(const previous of turns.values())
+      if(previous!==turn&&previous.generation===generation&&previous.active){
+        previous.active=false
+        releaseTurn(previous)
+      }
+    if(!turn.active&&(!stopped||turn.stopped))return true
+    if(stopped){turn.stopped=true;turn.active=false;releaseTurn(turn)}
+    else if(!active){turn.active=false;releaseTurn(turn)}
+    return true
+  }
+  function stopTurn(id,options={}){
+    const turn=id===undefined||id===null||id===''?
+      [...turns.values()].find(item=>item.locked&&item.generation===generation)||[...turns.values()].find(item=>item.active&&item.generation===generation):turns.get(id)
+    if(!turn)return false
+    turn.stopped=true;turn.active=false;releaseTurn(turn)
+    // The host may implement an independent cancellation endpoint. This
+    // notification is best effort and never delays the local unlock.
+    if(options.notify!==false)void call('stop',{turnId:turn.id}).catch(()=>{})
+    return true
+  }
+  const stopAI=stopTurn
   // Document identity only. View visibility is delivered separately so opening, panning or zooming never invalidates AI work.
   function snapshot(){return {generation,revision:s.revision,target:s.path||'drawings/'+s.displayName}}
   async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot(),visible:s.visible})}
-  function edit(a,mergeHistory=false){
+  function edit(a,mergeHistory=false,turn,acquire){
     const targets=a.action==='replace'?(a.ids??[a.id]):[a.id]
     const ids=new Set(targets)
     let objects=[...doc.objects]
@@ -316,31 +440,62 @@ export function createDrawingModel(sid,{
         break
       default:throw Error('未知绘画操作')
     }
-    commit({...doc,objects},[],'ai',mergeHistory)
+    commit({...doc,objects},'ai',mergeHistory,turn,acquire)
     return {changedIds}
   }
-  async function execute(a,ctx,active,verify){
-    if(!active()||(ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||(ctx.path!==undefined&&ctx.path!==s.path)||
-       (ctx.generation!==undefined&&ctx.generation!==generation)||(ctx.revision!==undefined&&ctx.revision!==s.revision))
+  async function execute(a,ctx,active,verify,turn,acquire){
+    const observing=a.action==='state'||a.action==='read'
+    const turnState=turnError(turn)
+    if(turnState)throw turnState
+    if(!active()||(!observing&&ctx.target!==undefined&&ctx.target!==(s.path||'drawings/'+s.displayName))||
+       (!observing&&ctx.path!==undefined&&ctx.path!==s.path)||(!observing&&ctx.generation!==undefined&&ctx.generation!==generation)||
+       (!observing&&ctx.revision!==undefined&&ctx.revision!==s.revision))
       throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
     if(a.action==='open'){
-      if(!await open(a.path,active,true))throw Error('打开已取消')
+      acquire()
+      if(!await open(a.path,active,true,turn,verify))throw Error('打开已取消')
       visibility(true)
       return {path:s.path}
     }
+    if(a.action==='new'){
+      if(s.dirty){
+        acquire()
+        if(!await confirmSwitch('放弃未保存的修改并新建画布？',turn,verify))throw Error('新建已取消')
+        if(verify)await verify()
+        if(!active()||ctx.generation!==generation||ctx.revision!==s.revision)throw Error('作品已变化，新建已取消')
+      }
+      reset(createDocument(),'','',turn)
+      void view().catch(()=>{})
+      return {path:s.path,displayName:s.displayName}
+    }
     if(a.action==='state'||a.action==='read'){
-      if(a.action==='state')visibility(true)
-      const before=doc,viewId=generation,selected=s.selected
+      const before=doc,viewId=generation
       const observation=await observeDrawing(before,a)
-      if(!active()||doc!==before||viewId!==generation||selected!==s.selected)
-        throw Object.assign(Error('观察期间画布或选区发生变化'),{code:'CANVAS_CHANGED'})
-      return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,selected,...observation}
+      if(!active()||doc!==before||viewId!==generation)
+        throw Object.assign(Error('观察期间画布发生变化'),{code:'CANVAS_CHANGED'})
+      return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,...observation}
+    }
+    if(a.action==='view'){
+      const {zoom,dx=0,dy=0,fit=false}=a
+      if(typeof fit!=='boolean'||![dx,dy].every(Number.isFinite)||
+        (zoom!==undefined&&(!Number.isFinite(zoom)||zoom<.05||zoom>8||fit))||
+        (!fit&&zoom===undefined&&a.dx===undefined&&a.dy===undefined))throw Error('请指定 5%–800% 的缩放比例、平移量或适应窗口')
+      set({viewCommand:{zoom,dx,dy,fit}})
+      visibility(true)
+      return {visible:true,zoom,dx,dy,fit}
+    }
+    if(a.action==='export'){
+      const original=doc
+      await exportDrawing(doc,s.displayName,a.format,()=>active()&&doc===original)
+      return {format:a.format,downloadStarted:true}
     }
     if(a.action==='save'||a.action==='close'){
-      const before=generation,revision=s.revision
-      if(a.action==='save'||s.dirty)await save(a.action==='save'?a.path:s.path,true,revision,active)
-      if(!active()||before!==generation||s.revision!==revision||s.dirty)throw Error('画布已变化或尚未保存，请重新确认')
-      if(a.action==='save')return {path:s.path}
+      const revision=s.revision
+      if(a.action==='save'){
+        await save(a.path,true,revision,active,false,turn)
+        if(!active()||s.revision!==revision||s.dirty)throw Error('画布已变化或尚未保存，请重新确认')
+        return {path:s.path}
+      }
       visibility(false)
       const closed=generation
       await view()
@@ -349,60 +504,85 @@ export function createDrawingModel(sid,{
     }
     if(a.action==='undo'||a.action==='redo'){
       if(a.action==='undo'?!s.canUndo:!s.canRedo)throw Error('没有可撤销或重做的操作')
+      acquire()
       const previous=doc.objects
       if(a.action==='undo')undo(true);else redo(true)
       const changedIds=doc.objects.filter((o,i)=>o!==previous[i]).map(o=>o.id)
-      return {document:doc,changedIds}
+      return {changedIds}
     }
-    if(a.action==='script'){
-      const objects=expandProgram(a.program),changedIds=[]
-      for(const o of objects)checkFields(o,o.type,true)
-      try{validateDocument({...doc,objects:[...doc.objects,...objects.map((o,i)=>({...o,id:'preflight-'+i,stroke:o.stroke??'none',fill:o.fill??'#222222',strokeWidth:o.strokeWidth??1}))]})}catch(e){throw Error('绘画未开始，当前画布无法容纳本次结果：'+e.message)}
-      let at=0,started=false,stopped=false,expectedRevision=s.revision,expectedGeneration=generation,expectedPath=s.path,expectedVisible=s.visible
-      const size=objects.length>1000?25:objects.length>300?8:1
-      while(at<objects.length){
-        if(!active())throw Error('会话已切换，绘画已停止')
-        if(generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
-        if(verify&&s.aiControl!=='stop')await verify()
-        if(s.aiControl==='pause'&&active()){await sleep(100);continue}
-        if(!active()||s.aiControl==='stop'||generation!==expectedGeneration||s.path!==expectedPath||s.revision!==expectedRevision||s.visible!==expectedVisible){stopped=true;break}
-        if(s.aiControl==='skip')at=objects.length
-        else at=Math.min(objects.length,at+size)
-        const end=at,from=changedIds.length
-        const result=edit({action:'draw',objects:objects.slice(from,end)},started)
-        started=true;changedIds.push(...result.changedIds);expectedRevision=s.revision
-        const last=objects[Math.max(from,end-1)],nums=last.type==='path'?(last.d.match(/[-+]?[0-9]*[.]?[0-9]+(?:e[-+]?[0-9]+)?/gi)?.map(Number)??[]):[]
-        const cursor=last.type==='rect'?{x:last.x+last.width/2,y:last.y+last.height/2}:last.type==='line'?{x:last.x2,y:last.y2}:last.type==='path'&&nums.length>1?{x:nums.at(-2),y:nums.at(-1)}:{x:last.x??0,y:last.y??0}
-        set({aiNotice:s.aiControl==='skip'?'已跳过绘制动画':'正在绘画 '+end+' / '+objects.length,aiProgress:end/objects.length,aiCursor:cursor})
-        if(at<objects.length)await sleep(Math.max(8,45/(s.aiSpeed||1)))
-      }
-      set({aiControl:'',aiProgress:at/objects.length,aiCursor:null})
-      return {changedIds,stopped}
-    }
-    const result=edit(a)
-    if(a.action==='draw')visibility(true)
+    const result=edit(a,!!turn,turn,acquire)
     return result
   }
   async function run(job,active=()=>true,verify){
-    if(s.aiWriteLock||s.aiStatus==='busy')return {error:'画布正在处理另一项操作'}
+    const args=job?.args??{}, action=args.action
+    const observing=action==='state'||action==='read'
+    const writes=['draw','update','remove','duplicate','reorder','replace','undo','redo','open','new'].includes(action)
+    const turnId=job?.turnId??job?.turn?.id
+    const turn=currentTurn(turnId)
+    if(turn&&job.turn?.generation!==undefined&&job.turn.generation!==generation){
+      turn.invalidWork=true
+      if(turn.locked)releaseTurn(turn)
+      return {error:'作品已切换，本轮绘画已失效',code:'WORK_CHANGED'}
+    }
+    if(operationBusy)return {error:'画布正在处理另一项操作'}
+    if(turn){const state=turnError(turn);if(state)return {error:state.message,code:state.code}}
+    // A persistent turn lock belongs to its owner. It blocks a new writer,
+    // while read/state remain available for that turn and for inspection.
+    if(writes&&s.aiWriteLock&&(!turn||!turn.locked))return {error:'画布正在处理另一项操作'}
     if(s.busy&&s.status==='正在打开…')return {error:'画布正在打开作品，请稍后重试'}
-    cancel(timer)
-    const aiWriteLock=['draw','script','update','remove','duplicate','reorder','replace','undo','redo','open'].includes(job.args.action)
-    set({aiStatus:'busy',aiWriteLock,aiOperation:job.args.action,aiNotice:job.args.action==='script'?'AI 正在准备绘画':'AI 正在处理画布操作',changedIds:[],aiControl:'',aiSpeed:1,aiProgress:0})
+    if(action==='new'&&s.dirty&&!api.confirmDiscard)return {error:'当前修改尚未保存，无法新建画布',code:'UNSAVED_CHANGES'}
+    operationBusy=true
+    set({aiStatus:'busy',aiWriteLock:s.aiWriteLock,aiNotice:'AI 正在处理画布操作',changedIds:[]})
+    let temporaryLock=false
     try{
-      if(!['state','read'].includes(job.args.action)&&(!job.turn?.generation||!Number.isSafeInteger(job.turn.revision)))throw Error('缺少画布状态')
-      const data=await execute(job.args,job.turn??{},active,verify)
+      if(!observing&&(!job.turn?.generation||!Number.isSafeInteger(job.turn.revision)))throw Error('缺少画布状态')
+      // Only explicit switches transfer the initiating turn to the new generation.
+      const runActive=()=>active()&&!turnError(turn)
+      if(writes){
+        // Reconfirm the host request after any hand gesture. A turn can end
+        // while the panel is waiting even though the local polling request is
+        // still outstanding. The final check and lock run without yielding.
+        for(;;){
+          await waitForHand()
+          if(verify)await verify()
+          const state=turnError(turn)
+          if(state)throw state
+          if(!active())throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
+          if(!handDepth)break
+        }
+      }
+      function acquire(){
+        if(!turn?.locked){
+          cancel(timer)
+          if(turn){turn.locked=true;lockOwner=turn;set({aiWriteLock:true})}
+          else {temporaryLock=true;set({aiWriteLock:true})}
+        }
+      }
+      const data=await execute(args,job.turn??{},runActive,verify,turn,acquire)
+      if(action==='state'){
+        // client.js dispatches openTabIn from the completed job's action.
+        // A collapsed sidebar stays mounted and sends no close notification.
+        // Once this turn has used the visible canvas, observe without refocusing.
+        if(turn?.hidden||turn?.usedVisibleCanvas)job.args={...args,action:'read'}
+        else visibility(true)
+        data.visible=s.visible
+      }
+      if(turn&&s.visible)turn.usedVisibleCanvas=true
       const changedIds=data.changedIds??[]
-      set({aiStatus:'done',aiWriteLock:false,aiOperation:'',aiNotice:data.stopped?'绘画已停止，已完成部分已保留':changedIds.length?'AI 已处理 '+changedIds.length+' 个对象':'AI 操作已完成',changedIds,aiControl:'',aiCursor:null})
-      autosave()
+      if(temporaryLock)set({aiWriteLock:false})
+      set({aiStatus:'done',aiNotice:changedIds.length?'AI 已处理 '+changedIds.length+' 个对象':'AI 操作已完成',changedIds})
+      if(temporaryLock)autosave()
       return {success:true,snapshot:snapshot(),...data}
     }catch(e){
-      set({aiStatus:'error',aiWriteLock:false,aiOperation:'',aiNotice:e.message,changedIds:[],aiControl:'',aiCursor:null})
-      autosave()
+      if(temporaryLock)set({aiWriteLock:false})
+      if(turn?.locked)releaseTurn(turn)
+      set({aiStatus:'error',aiNotice:e.message,changedIds:[]})
+      if(temporaryLock)autosave()
       return {error:e.message,code:e.code}
+    }finally{
+      operationBusy=false
     }
   }
-  const api={get doc(){return doc},get s(){return s},set,sub,call,commit:(next,selected,source)=>commit(next,selected,source==='pen'?'pen':'user'),undo:()=>undo(),redo:()=>redo(),save,rename,newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,control:(action)=>{if(s.aiOperation!=='script'||s.aiControl==='stop')return;if(action==='pause')set({aiControl:s.aiControl==='pause'?'run':'pause',aiNotice:s.aiControl==='pause'?'继续绘画':'绘画已暂停'});else if(['skip','stop'].includes(action))set({aiControl:action,aiNotice:action==='skip'?'正在完成剩余绘画':'正在停止绘画'})},setSpeed:speed=>{if(s.aiOperation==='script'&&[1,2,4].includes(speed))set({aiSpeed:speed})},
-    selectionIds,select,transformSelection}
+  const api={get doc(){return doc},get s(){return s},set,sub,call,commit:(next,source='user')=>commit(next,source==='pen'?'pen':'user'),updateObject,editText:(id,text,revision=s.revision)=>updateObject(id,{text},revision),undo:()=>undo(),redo:()=>redo(),save,saveAs:path=>save(path,true,undefined,undefined,false,undefined,true),newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,beginHand,endHand,syncTurn,stopTurn,stopAI}
   return api
 }

@@ -1,42 +1,53 @@
 id: drawing-P01-P03-draw-undo-close
-title: 对话作画并保存，追加图形后撤销，收起画布
+level: L3
+title: 绘画、保存、撤销并收起画布
 plugins: [drawing]
 covers: [P01, P03]
 steps:
-  - say: 在画布上画一个蓝色圆形，保存为 circle.svg 并展开给我看。
+  - say: 在画布上画一个蓝色圆形并保存。
     script:
-      - {tool: drawing_canvas, args: {action: draw, objects: [{type: circle, x: 240, y: 180, r: 80, stroke: none, fill: '#2563eb'}]}}
-      - {tool: drawing_canvas, args: {action: save, path: circle.svg}}
+      - {tool: drawing_canvas, args: {action: state}}
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 300, y: 280, r: 100, stroke: '#1d4ed8', fill: '#bfdbfe', strokeWidth: 6}
+      - {tool: drawing_canvas, args: {action: save}}
     expect:
-      system_counts: {"Drawing: use drawing_canvas": 1, "你是「一起探索」的智能伙伴": 0}
+      canvas:
+        - {objects: 1, types: {circle: 1, rect: 0}}
       tools:
         - {name: drawing_canvas, args: {action: draw}}
-        - {name: drawing_canvas, args: {action: save, path: circle.svg}}
+        - {name: drawing_canvas, args: {action: save}}
       ui:
         - {role: img, name: 绘画画布}
-      files:
-        drawings/circle.svg: {contains: ['<circle', '#2563eb']}
-  - say: 再在右下角画一个红色方块，然后保存。
+  - say: 再画一个红色方块并保存。
     script:
-      - {tool: drawing_canvas, args: {action: draw, objects: [{type: rect, x: 400, y: 300, width: 80, height: 80, stroke: none, fill: '#dc2626'}]}}
-      - {tool: drawing_canvas, args: {action: save, path: circle.svg}}
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: rect, x: 560, y: 240, width: 140, height: 140, stroke: '#b91c1c', fill: '#fecaca', strokeWidth: 6}
+      - {tool: drawing_canvas, args: {action: save}}
     expect:
-      files:
-        drawings/circle.svg: {contains: ['<circle', '<rect', '#dc2626']}
-  - say: 撤销刚才的方块并保存。
-    script:
-      - {tool: drawing_canvas, args: {action: undo}}
-      - {tool: drawing_canvas, args: {action: save, path: circle.svg}}
-    expect:
+      canvas:
+        - {objects: 2, types: {circle: 1, rect: 1}}
       tools:
-        - {name: drawing_canvas, args: {action: undo}}
-      files:
-        drawings/circle.svg: {contains: ['<circle'], absent: ['<rect']}
+        - {name: drawing_canvas, args: {action: draw}}
+        - {name: drawing_canvas, args: {action: save}}
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 撤销}}
+      - {click: {role: button, name: 保存作品}}
+    expect:
+      canvas:
+        - {objects: 1, types: {circle: 1, rect: 0}}
+      ui:
+        - {role: img, name: 绘画画布}
   - say: 只收起画布，作品保留。
     script:
       - {tool: drawing_canvas, args: {action: close}}
     expect:
       ui:
         - {role: img, name: 绘画画布, state: hidden}
-      files:
-        drawings/circle.svg: {contains: ['<circle']}

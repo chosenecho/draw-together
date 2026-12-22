@@ -1,0 +1,20 @@
+id: drawing-L4-standard-code
+level: L4
+title: standard 预设通过 DSH 代码入口绘制可编辑图形
+plugins: [drawing]
+covers: [P02]
+preset: 标准模式
+steps:
+  - say: 请查看当前画布。
+    expect:
+      offered: [drawing_canvas, drawing_run_code]
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 请用绘画代码画一个绿色圆和一个黄色矩形。
+    expect:
+      tools:
+        - {name: drawing_run_code}
+      canvas:
+        - {objects: 2, types: {circle: 1, rect: 1}}
+      ui:
+        - {role: img, name: 绘画画布}

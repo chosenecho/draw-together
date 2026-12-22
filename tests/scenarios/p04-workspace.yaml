@@ -1,0 +1,51 @@
+id: drawing-P04-workspace
+level: L3
+title: AI 新建空白画布，自动保存后从磁盘重开
+plugins: [drawing]
+covers: [P04, DR-06]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 新建一张空白画布。
+    script:
+      - {tool: drawing_canvas, args: {action: new}}
+    expect:
+      offered: [drawing_canvas]
+      tools:
+        - {name: drawing_canvas, args: {action: new}}
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 在新画布上画一个蓝色圆形。
+    script:
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 360, y: 300, r: 90, stroke: '#1d4ed8', fill: '#bfdbfe', strokeWidth: 6}
+    expect:
+      tools:
+        - {name: drawing_canvas, args: {action: draw}}
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {wait: 1200}
+      - {capture_canvas: before_open}
+    expect:
+      ui:
+        - {text: 已保存到工作区, exact: false}
+  - say: 记录已保存作品的位置。
+    script:
+      - {tool: drawing_canvas, args: {action: read}}
+    expect:
+      tools:
+        - {name: drawing_canvas, args: {action: read}, result_contains: ['"path"']}
+  - say: 从磁盘重新打开刚才的作品。
+    script:
+      - {tool: drawing_canvas, args: {action: open, path: "$last.path"}}
+      - {tool: drawing_canvas, args: {action: read, full: true}}
+    expect:
+      exact_capture: before_open
+      tools:
+        - {name: drawing_canvas, args: {action: open}}
+        - {name: drawing_canvas, args: {action: read, full: true}, result_contains: ['"type":"circle"', '#bfdbfe']}
+      ui:
+        - {role: img, name: 绘画画布}

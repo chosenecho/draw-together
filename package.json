@@ -1,12 +1,14 @@
 {
   "icon": "./icons/icon.png",
   "name": "dsh-drawing",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "type": "module",
   "private": false,
   "scripts": {
     "build": "esbuild client.js --bundle --outfile=bundle.js",
-    "test": "node --test *.test.mjs"
+    "test": "node --test *.test.mjs",
+    "check": "node testkit/check_plugin.mjs .",
+    "test:host": "python -B testkit/tt.py test"
   },
   "devDependencies": {
     "esbuild": "0.27.2"
@@ -39,9 +41,9 @@
     "icons/icon.png",
     "cordis.patch.yml",
     "index.mjs",
+    "code-execution.mjs",
     "files.mjs",
     "model.mjs",
-    "program.mjs",
     "observe.mjs",
     "state.mjs",
     "ui.mjs",

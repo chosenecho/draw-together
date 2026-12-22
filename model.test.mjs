@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createDocument,fromSVG,toSVG,validateDocument} from './model.mjs'
-import {expandProgram} from './program.mjs'
 test('rejects duplicate IDs, unsafe SVG and invalid paths',()=>{const d=createDocument();d.objects.push({id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2},{id:'x',type:'circle',x:1,y:2,r:3,stroke:'#000',fill:'none',strokeWidth:2});assert.throws(()=>validateDocument(d));assert.throws(()=>fromSVG('<!DOCTYPE svg><svg/>'));assert.throws(()=>fromSVG('<svg><path d="M0 0;evil()"/></svg>'))})
 
 test('opacity remains editable across SVG roundtrips and rejects out-of-range values',()=>{
@@ -85,65 +84,6 @@ test('hostile SVG never executes, never injects markup, and stays inside the fla
   assert.throws(()=>toSVG({...d,objects:[{...d.objects[1],...invalid}]}))
  for(const badText of ['bad\u0000text','bad\ud800text','字'.repeat(10001)])
   assert.throws(()=>toSVG({...createDocument(),objects:[{id:'t',type:'text',x:1,y:1,text:badText,stroke:'none',fill:'#222222',strokeWidth:0}]}),/文字对象无效/)
-})
-
-test('bounded drawing programs repeat and generate deterministic seeded variation',()=>{
- const program={seed:7,ops:[{repeat:{count:4,step:{x:12,y:0},ops:[{type:'circle',x:{random:[0,1]},y:20,r:2,fill:'#fff'}]}}]}
- const first=expandProgram(program)
- assert.deepEqual(first,expandProgram(program));assert.equal(first.length,4);assert.ok(first[1].x>=12&&first[1].x<13)
- assert.throws(()=>expandProgram({ops:[{repeat:{count:501,ops:[]}}]}),/repeat/)
- assert.throws(()=>expandProgram({ops:[{type:'circle',x:1,y:1,r:-1}]}),/尺寸/)
- assert.throws(()=>expandProgram({ops:[{type:'circle',x:{run:'globalThis'},y:1,r:1}]}),/绘画值/)
-})
-
-test('program expansion limits aggregate repeated path payload before mutation',()=>{
- const longPath='M0 0L1 1'.padEnd(12000,' ')
- assert.throws(()=>expandProgram({ops:[{repeat:{count:300,ops:[{type:'path',d:longPath,fill:'#fff'}]}}]}),/计算量/)
- const bounded=expandProgram({ops:[{repeat:{count:500,ops:[{type:'circle',x:1,y:1,r:1}]}}]})
- assert.equal(bounded.length,500);assert.ok(bounded.expandedWork<=3_000_000)
-})
-
-test('program validation rejects malformed ops and enforces size, depth, object and value limits',()=>{
- const circle={type:'circle',x:1,y:1,r:1}
- const repeat=(count,ops=[])=>({repeat:{count,ops}})
- const nested=n=>n===0?circle:{repeat:{count:1,ops:[nested(n-1)]}}
- for(const [program,pattern] of [
-  [null,/程序必须包含 ops 数组/],
-  [{},/程序必须包含 ops 数组/],
-  [{ops:[]},/程序没有生成绘画对象/],
-  [{ops:[{x:1}]},/缺少 type/],
-  [{ops:[42]},/绘画操作无效/],
-  [{ops:[repeat(2,[{type:'circle',x:{random:[2,1]},y:1,r:1}])]},/random 范围无效/],
-  [{ops:[{type:'circle',x:{random:[0]},y:1,r:1}]},/不支持的绘画值/],
-  [{ops:[{type:'circle',x:{random:[0,Infinity]},y:1,r:1}]},/random 范围无效/],
-  [{ops:[repeat(-1,[circle])]},/repeat 参数无效/],
-  [{ops:[repeat(1.5,[circle])]},/repeat 参数无效/],
-  [{ops:[repeat(501,[circle])]},/repeat 参数无效/],
-  [{ops:[{repeat:{count:2,step:{x:'bad'},ops:[circle]}}]},/repeat 位移无效/],
-  [{ops:Array.from({length:5001},()=>circle)},/绘画操作过多/],
-  [{ops:[circle],pad:'x'.repeat(1_000_000)},/绘画程序超过 1 MB/],
- ])assert.throws(()=>expandProgram(program),pattern,JSON.stringify(program)?.slice(0,120))
- assert.equal(expandProgram({ops:[nested(6)]}).length,1,'six nested repeats are allowed')
- assert.throws(()=>expandProgram({ops:[nested(7)]}),/程序嵌套层级无效/)
- assert.throws(()=>expandProgram({ops:[repeat(0,[circle])]}),/程序没有生成绘画对象/)
- const wide={type:'circle',x:1,y:1,r:1}
- for(let i=0;i<22;i++)wide['extra'+i]=i
- assert.throws(()=>expandProgram({ops:[wide]}),{code:'PROGRAM_LIMIT'})
- const full={ops:[repeat(500,[repeat(10,[circle])])]}
- assert.equal(expandProgram(full).length,5000,'5000 generated objects are allowed')
- assert.throws(()=>expandProgram({ops:[circle,repeat(500,[repeat(10,[circle])])]}),/绘画对象超过 5000 个/)
-})
-
-test('program aggregate gradient stops and expanded work are bounded',()=>{
- const stops=Array.from({length:16},(_,i)=>({offset:i/15,color:'#0a0'}))
- const gradientOp={type:'rect',x:0,y:0,width:10,height:10,stroke:'none',fill:'none',strokeWidth:0,gradient:{type:'linear',stops}}
- // 16 stops per object crosses the 16,000 cumulative stop budget after 1,001 objects.
- assert.throws(()=>expandProgram({ops:[{repeat:{count:500,ops:[{repeat:{count:3,ops:[gradientOp]}}]}}]}),{code:'PROGRAM_LIMIT'})
- // 5,000 paths of 400 chars stay inside the path-character budget but exceed the 3,000,000 work budget.
- const longPath=('M0 0'+' L1 1'.repeat(80)).slice(0,400)
- assert.equal(longPath.length,400)
- const pathOp={type:'path',d:longPath,stroke:'none',fill:'#fff'}
- assert.throws(()=>expandProgram({ops:[{repeat:{count:500,ops:[{repeat:{count:10,ops:[pathOp]}}]}}]}),{code:'PROGRAM_LIMIT'})
 })
 
 import { posix } from 'node:path'
@@ -257,6 +197,13 @@ test('existing, stale and deleted file conflicts leave the latest state intact',
   await assert.rejects(w.save(drawing(label), latest.version))
   assert.equal(w.entries.size, 0)
   assert.equal(w.writes.length, 2)
+})
+
+test('opening misses report FS_NOT_FOUND for both thrown and undefined host stats', async () => {
+  const w = workspace()
+  await assert.rejects(w.open(), { code: 'FS_NOT_FOUND' })
+  w.fs.stat = async () => undefined
+  await assert.rejects(w.open(), { code: 'FS_NOT_FOUND' })
 })
 
 test('rejects a version change during read', async () => {
@@ -396,14 +343,6 @@ test('directories are never read or overwritten even with a matching version', a
   await assert.rejects(w.save(drawing(path), version))
   await assert.rejects(w.save(drawing(path)))
   assert.equal(w.writes.length, 1)
-})
-
-test('嵌套空循环和重复文字受累计预算约束',()=>{
- const repeat=(count,...ops)=>({repeat:{count,ops}})
- assert.throws(()=>expandProgram({ops:[repeat(500,repeat(500))]}),{code:'PROGRAM_LIMIT'})
- const label={type:'text',x:1,y:1,text:'字'.repeat(10000)}
- assert.equal(expandProgram({ops:[repeat(20,label)]}).length,20)
- assert.throws(()=>expandProgram({ops:[repeat(21,label)]}),{code:'PROGRAM_LIMIT'})
 })
 
 test('oversized SVG output is rejected before any write',async()=>{

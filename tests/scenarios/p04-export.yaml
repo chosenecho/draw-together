@@ -1,0 +1,36 @@
+id: drawing-P04-export
+level: L3
+title: 手绘后导出 SVG 与 PNG
+plugins: [drawing]
+covers: [P04, DR-06]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 打开画布。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 画一个圆。
+    script:
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 500, y: 350, r: 120, stroke: '#2563eb', fill: '#bfdbfe', strokeWidth: 8}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - {drag: {role: img, name: 绘画画布, from: [0.18, 0.55], to: [0.62, 0.72]}}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {wait: 1200}
+      - {click: {role: button, name: 更多操作, within: {role: region, name: 绘画工作区}}}
+      - {download: {role: menuitem, name: 导出 SVG, as: exported.svg}}
+  - do:
+      - {click: {role: button, name: 更多操作, within: {role: region, name: 绘画工作区}}}
+      - {download: {role: menuitem, name: 导出 PNG, as: exported.png}}

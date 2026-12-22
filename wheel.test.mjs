@@ -61,6 +61,25 @@ test('Ctrl/meta wheel zooms the artboard without changing pan position', () => {
   assert.equal(textOf(ui.percent()), '68%', 'batched zoom gestures compound instead of using a stale scale')
 })
 
+test('Ctrl wheel keeps the pointed artwork position fixed while zooming', () => {
+  const ui = artboard()
+  const pointer = {clientX:100, clientY:100, ctrlKey:true, deltaY:-100}
+  const before = ui.canvas().props.style.transform
+  const beforeScale=ui.canvas().props.width/1200
+  const [,beforeX,beforeY]=before.match(/^translate\(([-+\d.e]+)px,([-+\d.e]+)px\)$/).map(Number)
+  const world=(scale,x,y)=>[(100-(700-1200*scale)/2-x)/scale,(100-(500-800*scale)/2-y)/scale]
+  const pointedBefore=world(beforeScale,beforeX,beforeY)
+  ui.wheel()(pointer)
+  ui.rerender()
+  const after = ui.canvas().props.style.transform
+  assert.notEqual(after, before, 'off-centre zoom changes the pan to keep the pointer anchored')
+  const [,x,y]=after.match(/^translate\(([-+\d.e]+)px,([-+\d.e]+)px\)$/).map(Number)
+  const afterScale=ui.canvas().props.width/1200
+  const pointedAfter=world(afterScale,x,y)
+  assert.ok(Math.abs(pointedAfter[0]-pointedBefore[0])<1e-9)
+  assert.ok(Math.abs(pointedAfter[1]-pointedBefore[1])<1e-9)
+})
+
 test('zoom buttons clamp to 5%..800% and unmount removes the wheel listener', () => {
   const ui = artboard()
   const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick()
@@ -89,4 +108,23 @@ test('zoom buttons clamp to 5%..800% and unmount removes the wheel listener', ()
   assert.ok(listener)
   ui.unmount()
   assert.equal(ui.workspace.listeners.some(l => l.type === 'wheel'), false, 'unmount removes the native wheel listener')
+})
+
+test('first autosave keeps the current view while opening another document resets it', () => {
+  const ui = artboard()
+  const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick()
+  click('恢复 100%')
+  ui.rerender()
+  assert.equal(textOf(ui.percent()), '100%')
+
+  ui.s.path = 'drawings/saved.svg'
+  ui.rerender()
+  assert.equal(textOf(ui.percent()), '100%', 'assigning the file path to the same document preserves zoom')
+  assert.equal(ui.canvas().props.style.transform, 'translate(0px,0px)')
+
+  ui.s.generation = 'another-document'
+  ui.rerender()
+  ui.rerender()
+  assert.equal(textOf(ui.percent()), '56%', 'opening or creating a document restores the fit view')
+  assert.equal(ui.canvas().props.style.transform, 'translate(0px,0px)')
 })

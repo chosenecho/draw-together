@@ -9,7 +9,9 @@ async function resolveFile(ctx,sid,path){
  return file
 }
 export async function readDrawing(ctx,sid,path){
- const file=await resolveFile(ctx,sid,path),stat=await ctx.fs.stat(file)
+ const file=await resolveFile(ctx,sid,path)
+ const stat=await ctx.fs.stat(file).catch(e=>{if(e.code==='FS_NOT_FOUND')return undefined;throw e})
+ if(!stat)throw Object.assign(Error('找不到指定的 SVG 文件'),{code:'FS_NOT_FOUND'})
  if(stat.type!=='file'||stat.version==null)throw Error('无法读取此文件')
  if(stat.size>maxBytes)throw Error('SVG 文件超过 5 MiB')
  const bytes=await ctx.fs.readBytes(file,undefined,maxBytes)
@@ -18,7 +20,7 @@ export async function readDrawing(ctx,sid,path){
  const svg=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
  return {document:fromSVG(svg),version:stat.version,path}
 }
-export async function writeDrawing(ctx,sid,path,doc,version){
+export async function writeDrawing(ctx,sid,path,doc,version,signal){
  const file=await resolveFile(ctx,sid,path)
  const svg=toSVG(doc)
  if(Buffer.byteLength(svg)>maxBytes)throw Error('SVG 文件超过 5 MiB')
@@ -31,7 +33,8 @@ export async function writeDrawing(ctx,sid,path,doc,version){
  const session=policyService ? ctx.sessions.get(sid) : undefined
  if(policyService && !session)throw Error('会话不可用')
  const policy=policyService?.resolve({session})
- const saved=await ctx.fs.writeText(file,svg,replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'},undefined,policy)
+ signal?.throwIfAborted()
+ const saved=await ctx.fs.writeText(file,svg,replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'},signal,policy)
  return {version:saved.version,path}
 }
 

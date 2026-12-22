@@ -1,0 +1,74 @@
+id: drawing-P03-stop-takeover
+level: L3
+title: 停止后用户接手，拒绝迟到绘画并按时间撤销
+plugins: [drawing]
+covers: [P03, DR-04]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 请打开画布。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - {drag: {role: img, name: 绘画画布, points: [[0.12, 0.72], [0.28, 0.62], [0.55, 0.65], [0.82, 0.68]]}}
+      - {capture_canvas: hand}
+    expect:
+      canvas:
+        - {objects: 1, types: {path: 1}}
+  - say: 沿着小路画几棵树，绘画期间用户点击停止并立即手绘一笔。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 250, y: 300, r: 55, fill: '#16a34a', stroke: '#14532d', strokeWidth: 8}
+      - delay_ms: 1200
+        tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 520, y: 280, r: 55, fill: '#16a34a', stroke: '#14532d', strokeWidth: 8}
+    interrupts:
+      - when: {calls: 2, result: complete}
+        do:
+          - {hold_poll: true}
+      - when: {calls: 3, result: pending}
+        do:
+          - {wait_held: 5000}
+          - {click: {role: button, name: 停止}}
+          - {click: {role: button, name: 画笔}}
+          - {drag: {role: img, name: 绘画画布, from: [0.35, 0.65], to: [0.65, 0.68]}}
+          - {release_poll: true}
+    expect:
+      allow_tool_errors: true
+      tools:
+        - {name: drawing_canvas, args: {action: state}}
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['"success":true']}
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['TURN_STOPPED']}
+      captures_unchanged: [hand]
+      canvas:
+        - {objects: 3, types: {path: 2, circle: 1}}
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 撤销}}
+    expect:
+      canvas:
+        - {objects: 2, types: {path: 1, circle: 1}}
+  - do:
+      - {click: {role: button, name: 撤销}}
+    expect:
+      exact_capture: hand
+      canvas:
+        - {objects: 1, types: {path: 1}}
+  - do:
+      - {click: {role: button, name: 重做}}
+      - {click: {role: button, name: 重做}}
+    expect:
+      captures_unchanged: [hand]
+      canvas:
+        - {objects: 3, types: {path: 2, circle: 1}}

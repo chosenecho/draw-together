@@ -1,0 +1,35 @@
+id: drawing-P04-interactions
+level: L3
+title: 首次自动保存保持视图，快捷键与滚轮调整画布缩放
+plugins: [drawing]
+covers: [P04]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 打开画布。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: img, name: 绘画画布}}
+      - {press: Control+0}
+      - {wait: 1200}
+    expect:
+      ui:
+        - {text: 100%}
+  - do:
+      - {press: Control+=}
+    expect:
+      ui:
+        - {text: 120%}
+  - do:
+      - {wheel: {position: {x: 1000, y: 430}, ctrl: true, delta_y: -100}}
+    expect:
+      ui:
+        - {text: 132%}
+  - do:
+      - {press: Control+-}
+    expect:
+      ui:
+        - {text: 110%}

@@ -1,6 +1,40 @@
 const TYPES=new Set(['circle','rect','line','path','text'])
 const LIMIT=10000
 export function createDocument(){return {width:1200,height:800,objects:[],version:0}}
+// SVG permits implicit repeated groups, adjacent signed coordinates and compact arc flags.
+function validPath(path){
+ if(typeof path!=='string'||path.length>50000||!/^[ \t\r\n]*[Mm]/.test(path))return false
+ const arity={m:2,l:2,h:1,v:1,c:6,s:4,q:4,t:2,a:7,z:0}
+ const number=/[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/y
+ let i=0
+ function whitespace(){while(i<path.length&&/[ \t\r\n]/.test(path[i]))i++}
+ whitespace()
+ while(i<path.length){
+  const command=path[i++].toLowerCase()
+  if(!Object.hasOwn(arity,command))return false
+  whitespace()
+  if(command==='z')continue
+  let first=true
+  do{
+   for(let j=0;j<arity[command];j++){
+    if(!first&&path[i]===','){i++;whitespace()}
+    first=false
+    if(command==='a'&&(j===3||j===4)){
+     if(path[i]!=='0'&&path[i]!=='1')return false
+     i++
+    }else{
+     number.lastIndex=i
+     const token=number.exec(path)
+     if(!token||!Number.isFinite(Number(token[0])))return false
+     i=number.lastIndex
+    }
+    whitespace()
+   }
+  }while(i<path.length&&!/[a-z]/i.test(path[i]))
+ }
+ return true
+}
+
 export function validateDocument(doc){
  if(!doc||!Number.isInteger(doc.width)||!Number.isInteger(doc.height)||doc.width<100||doc.height<100||doc.width>10000||doc.height>10000||!Array.isArray(doc.objects)||doc.objects.length>LIMIT) throw Error('画布数据无效')
  const ids=new Set()
@@ -24,7 +58,7 @@ export function validateDocument(doc){
    let prior=-1
    for(const stop of g.stops){if(!stop||!Number.isFinite(stop.offset)||stop.offset<prior||stop.offset<0||stop.offset>1||typeof stop.color!=='string'||!/^#[a-f0-9]{3}(?:[a-f0-9]{3})?$/i.test(stop.color))throw Error('渐变色标无效');prior=stop.offset}
   }
-  if(o.type==='path'&&(typeof o.d!=='string'||o.d.length>50000||!/^\s*[Mm]\s*[+\-.\d]/.test(o.d)||/[\v\f]/.test(o.d)||!/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\s-]+$/.test(o.d)))throw Error('自由线条无效')
+  if(o.type==='path'&&!validPath(o.d))throw Error('自由线条无效')
   if(o.type==='text'&&(typeof o.text!=='string'||o.text.length>10000||/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(o.text)))throw Error('文字对象无效')
  }
  return doc

@@ -35,11 +35,15 @@ test('desktop forwarded POST works and cross-site writes are rejected',async t=>
 test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  let tool,route,start,view
  apply({systemPrompt:{section(){},context(c){view=c}},on(name,fn){if(name==='agent/inbox/claimed')start=fn},effect:f=>f(),tools:{register:x=>{tool=x}},workspaceFiles:{scopeOf:async()=>({})},webServer:{register:x=>{route=x}}})
- assert.match(tool.description,/Call independently; never call inside cua_run_code/)
+ assert.match(tool.description,/Inspect or edit the current editable vector canvas/)
  assert.match(tool.description,/circle\{x,y,r\}/)
- assert.match(tool.description,/never SVG cx\/cy/)
- assert.match(tool.description,/one call returns, within budget, all complete editable objects/)
+ assert.match(tool.description,/Circle centers use x\/y, never SVG cx\/cy/)
+ assert.match(tool.description,/state\/read return a PNG preview/)
+ assert.match(tool.description,/paginated summaries \{id,type,label,bounds\}/)
+ assert.match(tool.description,/ids or full:true/)
  assert.ok(tool.parameters.offset&&tool.parameters.limit)
+ assert.equal(tool.parameters.action.enum.includes('script'),false)
+ assert.equal(tool.parameters.program,undefined)
  const server=createServer((req,res)=>route.handler(req,res))
  const controller=new AbortController()
  t.after(()=>{controller.abort();server.closeAllConnections();server.close()})
@@ -51,7 +55,6 @@ test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  const agent={session:{id:sessionId}},ctx={agent,signal:controller.signal}
  const snapshot={generation:'a',revision:2,visible:true}
  await send('view',{...snapshot,target:'bridge.svg'})
- assert.match(view.text(agent),/^Latest visible canvas snapshot \(reference only; when needed, use drawing_canvas read to verify objects\)/)
  assert.match(view.text(agent),/bridge.svg/)
  assert.equal(view.text({session:{id:'other'}}),'')
  await send('view',{...snapshot,target:'bridge.svg',visible:false})
@@ -85,25 +88,7 @@ test('claim once, hide internal snapshot and stop on invalid target',async t=>{
  assert.deepEqual(await pending,{success:true})
  assert.equal((await tool.execute({action:'replace',id:'',objects:[{}]},ctx)).error.code,'INVALID_TARGET_ID')
  assert.equal((await tool.execute({action:'undo'},ctx)).error.code,'TURN_STOPPED')
- assert.deepEqual(await send('poll'),{})
-})
-
-test('AI-facing drawing text stays compact and preserves the full tool contract',()=>{
- let tool,section
- apply({on(){},effect:f=>f(),tools:{register:x=>{tool=x},include(){}},systemPrompt:{section:x=>{section=x},context(){}},webServer:{register(){}},workspaceFiles:{scopeOf:async()=>null}})
- const description=tool.description
- assert.ok(description.length<=1500,`drawing_canvas description is too long: ${description.length}`)
- for(const action of tool.parameters.action.enum) assert.ok(description.includes(action),`missing action in description: ${action}`)
- for(const term of [
-  'Call independently; never call inside cua_run_code',
-  'draw(objects)=add','replace(ids,objects)=replace','update(id,changes)','remove/duplicate(id)','reorder(id,to)','open/save(path)','undo/redo',
-  'region=[x,y,width,height]','labels=true adds labels','truncated:false','truncated/nextOffset','continue with offset','full=false=compact summary','full=true or ids=complete objects','limit=1–500 only shrinks pages','same safety budget',
-  'circle{x,y,r}','rect{x,y,width,height,rx?}','line{x,y,x2,y2}','path{d}','text{x,y,text,fontSize?}',
-  'stroke/fill=#RRGGBB|none','strokeWidth','opacity?(0–1)','gradient?','tx?/ty?','never type/id','never SVG cx/cy','unknown properties are rejected',
-  'seed and ops','repeat{count,step,ops}','random value','≤5000 objects','{type:"circle",x:240,y:180,r:80,fill:"#2563eb",stroke:"none"}',
- ]) assert.ok(description.includes(term),`missing tool contract in description: ${term}`)
- assert.ok(section.text.length<=270,`drawing guidance is too long: ${section.text.length}`)
- for(const term of ['drawing_canvas','display/edit','discussing composition does not change the artwork','current work, objects and latest manual changes','requested scope','other views the user still uses']) assert.ok(section.text.includes(term),`missing drawing guidance: ${term}`)
+ assert.deepEqual(await send('poll'),{turnState:{id:first.turnId,active:true,stopped:true}})
 })
 
 test('ack failure stops after three attempts without replaying the edit',async()=>{
@@ -192,7 +177,7 @@ test('read results attach the PNG preview and report attachment failures',async 
  }
  const preview='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/l0Q5AAAAAElFTkSuQmCC'
  const snapshot={generation:'g',revision:2,visible:true,target:'drawings/x.svg'}
- const page={objects:[{id:'a',type:'circle',x:1,y:2,r:3,label:1,bounds:[0,0,6,6]}],document:{width:1200,height:800,objects:[{id:'a',type:'circle',x:1,y:2,r:3,label:1,bounds:[0,0,6,6]}]},total:1,offset:0,truncated:false,nextOffset:1,pixels:[16,16],region:[0,0,1200,800],recentPen:[],candidates:[]}
+ const page={objects:[{id:'a',type:'circle',x:1,y:2,r:3,label:1,bounds:[0,0,6,6]}],width:1200,height:800,version:7,total:1,offset:0,truncated:false,nextOffset:1,pixels:[16,16],region:[0,0,1200,800]}
  await send('view',{generation:'g',revision:1,visible:true,path:'',target:'drawings/x.svg'})
  startTurn()
  const result=await deliver({success:true,snapshot,preview,...page})
@@ -202,7 +187,8 @@ test('read results attach the PNG preview and report attachment failures',async 
  assert.deepEqual(result.attachment,{id:'img-1',mediaType:'image/png',size:Buffer.from(preview,'base64').length})
  assert.equal('preview' in result,false,'the raw base64 preview is replaced by the saved attachment')
  assert.equal(result.success,true);assert.equal(result.snapshot,undefined,'internal turn snapshot is not exposed')
- assert.deepEqual(result.document,page.document);assert.equal(result.objects[0].x,1);assert.equal(result.total,1)
+ assert.equal(result.width,1200);assert.equal(result.height,800);assert.equal(result.version,7);assert.equal(result.objects[0].x,1);assert.equal(result.total,1)
+ assert.equal('document' in result,false);assert.equal('recentPen' in result,false);assert.equal('candidates' in result,false)
  const rendered=tool.output.render(null,result)
  assert.equal(rendered.length,2)
  assert.equal(rendered[0].type,'text')

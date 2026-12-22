@@ -1,0 +1,45 @@
+id: drawing-P03-close-continue
+level: L3
+title: 收起或关闭画布后任务继续且不自动展开
+plugins: [drawing]
+covers: [P03, DR-05]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 打开画布并画一个蓝色圆形，然后再画一个绿色矩形。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: circle, x: 360, y: 300, r: 90, stroke: '#1d4ed8', fill: '#bfdbfe', strokeWidth: 6}
+      - tool: drawing_canvas
+        delay_ms: 2000
+        args:
+          action: draw
+          objects:
+            - {type: rect, x: 560, y: 240, width: 180, height: 120, stroke: '#166534', fill: '#bbf7d0', strokeWidth: 6}
+      - {tool: drawing_canvas, args: {action: save}}
+      - {tool: drawing_canvas, args: {action: state}}
+    interrupts:
+      - when: {calls: 2, result: complete}
+        do:
+          - {capture_canvas: first}
+          - {click: {role: button, name: 关闭}}
+    expect:
+      tools:
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['"success":true']}
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['"success":true']}
+        - {name: drawing_canvas, args: {action: save}, result_contains: ['"success":true']}
+        - {name: drawing_canvas, args: {action: state}, result_contains: ['"visible":false']}
+      ui:
+        - {role: img, name: 绘画画布, state: hidden}
+  - say: 重新展示刚才的作品。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      captures_unchanged: [first]
+      canvas:
+        - {objects: 2, types: {circle: 1, rect: 1}}
+      ui:
+        - {role: img, name: 绘画画布}

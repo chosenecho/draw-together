@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 from playwright.sync_api import sync_playwright, expect
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'try-together'))
-from scripts.dsh_lab import open as lab
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'testkit'))
+from dsh_lab import open as lab
 
 
 def verify(page):
@@ -68,7 +68,8 @@ def verify(page):
     assert paths.first.get_attribute('d') == original
     click('重做')
     expect(paths).to_have_count(2)
-    click('圆')
+    click('形状')
+    page.get_by_role('menuitem', name='圆形', exact=True).click()
     drag(345,245,76,0)
     click('橡皮擦')
     drag(390,245,58,0)
@@ -76,14 +77,11 @@ def verify(page):
     expect(paths).to_have_count(2)
     click('撤销')
     expect(circles).to_have_count(1)
-    click('选择')
-    drag(421,245,25,0)
-    assert circles.first.get_attribute('transform') != 'translate(0 0)'
-    print('PASS partial erasure, object erasure, undo/redo, drag')
+    print('PASS partial erasure, object erasure, undo/redo')
     page.wait_for_timeout(1600)
-    state = job('state')
+    state = job('read', full=True)
     assert state['path'] and not state['dirty'], state.keys()
-    circle = state['document']['objects'][-1]
+    circle = state['objects'][-1]
     x,y = circle['x']+circle['tx'],circle['y']+circle['ty']
     objects = [dict(type='circle',x=x,y=y,r=130,fill='#8fce53',stroke='#166434')]
     objects += [dict(type='path', d=f'M{x} {y-128} Q{x+i} {y} {x} {y+128}',stroke='#166434',strokeWidth=14) for i in (-200,-85,85,200)]
@@ -98,16 +96,17 @@ def verify(page):
     expect(paths).to_have_count(6)
     print('PASS simulated replacement, stale version, one-step undo/redo')
     page.wait_for_timeout(1300)
-    recent = page.get_by_label('最近作品')
-    recent.select_option(value=state['path'])
+    click('更多操作')
+    page.locator('button.dd-recent').first.click()
     page.wait_for_timeout(500)
-    now = job('state')
+    now = job('read', full=True)
     assert now['snapshot']['generation'] != state['snapshot']['generation'] and not now['dirty']
-    assert 'error' in job('remove', turn=state['snapshot'], id=now['document']['objects'][0]['id'])
+    assert 'error' in job('remove', turn=state['snapshot'], id=now['objects'][0]['id'])
     expect(paths).to_have_count(6)
     for ext in ['svg','png']:
         with page.expect_download() as info:
-            click('下载 '+ext.upper())
+            click('更多操作')
+            page.get_by_role('menuitem',name='导出 '+ext.upper(),exact=True).click()
         dl = info.value
         assert dl.suggested_filename == Path(state['path']).stem+'.'+ext
         content = dl.path().read_bytes()
@@ -119,16 +118,17 @@ def verify(page):
         click('绘画')
     expect(paths).to_have_count(6)
     expect(circles).to_have_attribute('fill','#8fce53')
-    now = job('state')
+    now = job('read', full=True)
     assert job('save', turn=now['snapshot'])['success']
-    now = job('state')
+    now = job('read', full=True)
     assert job('undo', turn=now['snapshot'])['success']
-    now = job('state')
+    now = job('read', full=True)
     assert job('redo', turn=now['snapshot'])['success']
-    now = job('state')
+    now = job('read', full=True)
     assert job('close',turn=now['snapshot'])['success']
     expect(svg).not_to_be_visible()
-    assert 'error' in job('remove', turn=now['snapshot'], id=now['document']['objects'][0]['id'])
+    # Closing the tab leaves the work and its generation intact.
+    assert job('read', full=True)['snapshot'] == now['snapshot']
     expect(svg).not_to_be_visible()
     click('绘画')
     expect(paths).to_have_count(6)

@@ -1,0 +1,29 @@
+id: drawing-L4-DR01
+level: L4
+title: DR-01 复杂自然语言绘画、讨论与局部修改
+plugins: [drawing]
+covers: [DR-01]
+preset: 标准模式
+steps:
+  - say: 在空画布上画一只坐在月亮下的猫，直接画出来，不要只给文字建议。
+    do:
+      - {capture_canvas: original}
+    expect:
+      canvas:
+        - {min_objects: 2}
+      ui:
+        - {role: img, name: 绘画画布}
+      review_visual: 猫与月亮均可辨识，猫在月亮下方。
+  - say: 讨论一下月亮还可以换哪些配色，暂时不要动画面。
+    expect:
+      exact_capture: original
+      ui:
+        - {role: img, name: 绘画画布}
+  - say: 只把月亮改成红色并明显放大，猫和其余画面保持不变。
+    expect:
+      canvas:
+        - {min_objects: 2, red_at_least: 1}
+      enlarged_red: original
+      review_visual: 对照首帧确认仅月亮变红、明显放大，猫与其他内容保持原样。
+      ui:
+        - {role: img, name: 绘画画布}

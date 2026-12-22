@@ -1,0 +1,62 @@
+id: drawing-P03-turn-taking
+level: L3
+title: AI 观察后用户手绘，按最新画布继续
+plugins: [drawing]
+covers: [P03, DR-03]
+allowed_tools: [drawing_canvas]
+steps:
+  - say: 打开画布并观察当前作品。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+    expect:
+      offered: [drawing_canvas]
+      tools:
+        - {name: drawing_canvas, args: {action: state}, result_contains: ['"width"', '"version"']}
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - {drag: {role: img, name: 绘画画布, points: [[0.1, 0.5], [0.4, 0.46], [0.75, 0.5]]}}
+      - {capture_canvas: road}
+    expect:
+      canvas:
+        - {objects: 1, types: {path: 1}}
+  - say: 在小路旁画一间房屋。模型观察后，在第一次提交前用户补画一条河流，随后继续原委托。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+      - delay_ms: 1200
+        tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: rect, x: 650, y: 300, width: 180, height: 130, fill: '#d97706', stroke: '#78350f', strokeWidth: 8}
+      - {tool: drawing_canvas, args: {action: state}}
+      - tool: drawing_canvas
+        args:
+          action: draw
+          objects:
+            - {type: rect, x: 650, y: 300, width: 180, height: 130, fill: '#d97706', stroke: '#78350f', strokeWidth: 8}
+    interrupts:
+      - when: {calls: 1, result: complete}
+        do:
+          - {hold_poll: true}
+      - when: {calls: 2, result: pending}
+        do:
+          - {wait_held: 5000}
+          - {click: {role: button, name: 画笔}}
+          - {drag: {role: img, name: 绘画画布, from: [0.1, 0.72], to: [0.88, 0.78]}}
+          - {capture_canvas: manual}
+          - {release_poll: true}
+    expect:
+      allow_tool_errors: true
+      tools:
+        - {name: drawing_canvas, args: {action: state}}
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['CANVAS_CHANGED']}
+        - {name: drawing_canvas, args: {action: state}}
+        - {name: drawing_canvas, args: {action: draw}, result_contains: ['"success":true']}
+      captures_unchanged: [road, manual]
+      canvas:
+        - {objects: 3, types: {path: 2, rect: 1}}
+      ui:
+        - {role: img, name: 绘画画布}
+

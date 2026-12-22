@@ -1,0 +1,29 @@
+id: drawing-L4-DR02
+level: L4
+title: DR-02 接续用户手绘
+plugins: [drawing]
+covers: [DR-02]
+preset: 标准模式
+steps:
+  - say: 请打开画布。
+    expect:
+      ui:
+        - {role: img, name: 绘画画布}
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - drag:
+          role: img
+          name: 绘画画布
+          points: [[0.12, 0.72], [0.28, 0.62], [0.45, 0.7], [0.62, 0.62], [0.82, 0.68], [0.9, 0.64]]
+      - {capture_canvas: user_path}
+    expect:
+      canvas:
+        - {objects: 1, types: {path: 1}}
+  - say: 沿着我刚画的这条弯路旁画几棵树，保留原来的小路。
+    expect:
+      canvas:
+        - {min_objects: 3, min_types: {path: 1}}
+      review_visual: 核对新增树木可辨认，分布方向与小路一致。
+      captures_unchanged: [user_path]
+      ui:
+        - {role: img, name: 绘画画布}
