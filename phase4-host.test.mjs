@@ -65,3 +65,22 @@ test('closed windows do not receive downloads',async t=>{
   assert.equal(out.downloadStarted,false)
  }
 })
+
+test('fold after drawing blocks same-turn state reveal even without closing the tab',async t=>{
+ const h=fixture(t)
+ const stream=h.host.watch({sid:'A',clientId:'tab'},new AbortController().signal)
+ await stream.next()
+ await h.send('visibility',{visible:true})
+ await h.draw()
+ await h.send('visibility',{visible:false})
+ const check=await h.run('state')
+ assert.equal(check.visible,false)
+ assert.equal(h.host.peek("A").model.doc.objects.length,1)
+ h.end(1);h.start(2)
+ const show=h.run('state')
+ let frame
+ do{frame=JSON.parse((await stream.next()).value)}while(!frame.cmd)
+ await h.send('display',{id:frame.cmd.id,result:{visible:true}})
+ assert.equal((await show).visible,true)
+ await stream.return()
+})

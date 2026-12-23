@@ -16,6 +16,7 @@ export function apply(ctx,table,renderer){
   round.active=false
   round.endedAt=Date.now()
   if(stopped)round.stopped=true
+  round.program?.abort()
   round.controller?.abort()
   host.peek(sid)?.finish(round)
  }
@@ -155,6 +156,11 @@ export function apply(ctx,table,renderer){
   }
  })
  ctx.effect(()=>ctx.tools.register(drawingTool))
- installDrawingRunCode(ctx,drawingTool)
+ installDrawingRunCode(ctx,drawingTool,{programSignal(agent){
+  const round=roundFor(agent.session,false)
+  if(!round)return
+  if(!round.active||round.stopped)return AbortSignal.abort()
+  return (round.program??=new AbortController()).signal
+ }})
  return host
 }

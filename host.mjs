@@ -120,8 +120,13 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    const {action,clientId,id,generation,revision}=a
    const client=[...listeners].find(l=>l.clientId===clientId)
    if(action==='visibility'){
+    const wasVisible=client?.visible
     if(client)client.visible=!!a.visible
-    if(a.closed&&!a.visible&&active()){active().hidden=true;active().closedByTool=false}
+    const round=active()
+    if(round&&!a.visible&&(a.closed||wasVisible)){
+     round.hidden=true
+     round.closedByTool=false
+    }
     return {}
    }
    if(action==='display'){
@@ -202,6 +207,8 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    const result=await model.run({args,turn,turnId:round.id},current)
    if(!result.success)return result
    if(!current())return {code:'TURN_STOPPED',error:'绘画已停止'}
+   // A later state check must not reopen a pane folded during this edit.
+   if(model.s.aiWriteLock&&visible())round.shown=true
    if(action==='read')result.visible=visible()
    if(['state','open','new','view','close'].includes(action)){
     const show=action==='close'||action==='view'||round.closedByTool||(!round.hidden&&!round.shown)

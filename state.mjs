@@ -459,7 +459,7 @@ export function createDrawingModel(sid,{
         (!fit&&zoom===undefined&&a.dx===undefined&&a.dy===undefined))throw Error('请指定 5%–800% 的缩放比例、平移量或适应窗口')
       set({viewCommand:{zoom,dx,dy,fit}})
       visibility(true)
-      return {visible:true,zoom,dx,dy,fit}
+      return {visible:true,...(zoom===undefined?{}:{zoom}),dx,dy,fit}
     }
     if(a.action==='export'){
       const original=doc

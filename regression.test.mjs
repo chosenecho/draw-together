@@ -74,6 +74,7 @@ test('D-C 视图指令渲染到画布，作品与历史不变',async()=>{
   const ui=renderSidebar(m.s,{doc:m.doc})
   const apply=async args=>{
     const result=await run({action:'view',...args})
+    assert.deepEqual(JSON.parse(JSON.stringify(result)),result,'PTC requires lossless JSON')
     assert.equal(result.success,true,result.error)
     Object.assign(ui.s,m.s)
     ui.rerender()
@@ -82,6 +83,7 @@ test('D-C 视图指令渲染到画布，作品与历史不变',async()=>{
   const canvas=await apply({zoom:2,dx:20,dy:-10})
   assert.equal(canvas.width,before.width*2)
   assert.equal(canvas.style.transform,'translate(20px,-10px)')
+  await apply({dx:5})
   assert.ok((await apply({fit:true})).width<=700)
   assert.ok((await run({action:'view',zoom:9})).error)
   assert.equal(m.doc,before)

@@ -93,7 +93,7 @@ export function createDrawingUI(React, model, show, insertInstruction, {Button, 
       m.visibility(true)
       return ()=>{delete m.isVisible;m.visibility(false)}
     },[m])
-    useEffect(()=>{void m.view().catch(()=>{})},[sessionId,s.revision,s.visible])
+    useEffect(()=>{void m.view().catch(()=>{})},[sessionId,s.revision,s.visible,size.w>0&&size.h>0])
     useEffect(()=>{const el=host.current;if(!el)return;const ro=new ResizeObserver(()=>setSize({w:el.clientWidth,h:el.clientHeight}));ro.observe(el);return()=>ro.disconnect()},[])
     useEffect(()=>{const el=host.current;if(!el)return;const consume=e=>e.preventDefault();el.addEventListener('wheel',consume,{passive:false});return()=>el.removeEventListener('wheel',consume)},[])
     useEffect(()=>{

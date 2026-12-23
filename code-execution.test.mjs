@@ -91,3 +91,26 @@ test('standard registration follows the optional preset registry lifecycle',()=>
   assert.equal(h.included.length,0)
   dispose()
 })
+
+test('stopping a standard drawing program leaves other sessions and the caller signal live',()=>{
+  const h=harness(),first=h.add('one'),second=h.add('two')
+  h.add('shared','ptc')
+  const signals=new Map([[first,new AbortController()],[second,new AbortController()]])
+  const runtime={resolve(input){assert.equal(this,runtime);return input},run(spec){assert.equal(this,runtime);return spec.signal}}
+  const dispose=mountDrawingRunCode({owner:{ptcRuntime:runtime},base:h.base,drawingTool:{name:'drawing_canvas'},
+    PtcToolRegistry:h.FakeRegistry,createScope:h.createScope,programSignal:a=>signals.get(a).signal})
+  const caller=new AbortController()
+  const programs=h.included.map(({registry})=>{
+    const adapter=registry.options.runtime
+    return adapter.run(adapter.resolve({signal:caller.signal}))
+  })
+  assert.equal(programs.length,2)
+  signals.get(first).abort()
+  assert.equal(programs[0].aborted,true)
+  assert.equal(programs[1].aborted,false)
+  assert.equal(caller.signal.aborted,false)
+  caller.abort()
+  assert.equal(programs[1].aborted,true)
+  dispose()
+  assert.equal(h.included.length,0)
+})

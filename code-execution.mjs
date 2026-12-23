@@ -14,10 +14,8 @@ export function drawingRunCodeMode(agent,base,standardPreset=STANDARD_PRESET){
   return base?.get?.('agentPresets')?.composedPreset?.(agent?.ctx)===standardPreset?'standard':'other'
 }
 
-export function mountDrawingRunCode({owner,base,drawingTool,PtcToolRegistry,createScope,standardPreset=STANDARD_PRESET}={}){
+export function mountDrawingRunCode({owner,base,drawingTool,PtcToolRegistry,createScope,programSignal,standardPreset=STANDARD_PRESET}={}){
   if(!owner||!base||!drawingTool||typeof PtcToolRegistry!=='function'||typeof createScope!=='function')return ()=>{}
-  const registry=new PtcToolRegistry(owner,{name:PROGRAM_NAME,description:PROGRAM_DESCRIPTION,runtime:owner.ptcRuntime})
-  const removeBinding=registry.register(drawingTool)
   const scopes=new Map()
   let disposed=false
   let presetInjection
@@ -26,11 +24,25 @@ export function mountDrawingRunCode({owner,base,drawingTool,PtcToolRegistry,crea
     let entry=scopes.get(agent)
     if(entry)return
     const scope=createScope(agent.ctx,agent)
+    // Only the dedicated drawing registry owns this signal. Shared run_code may
+    // be performing unrelated work, so never reset the Agent or cancel its turn.
+    const baseRuntime=owner.ptcRuntime
+    const runtime=programSignal?Object.create(baseRuntime,{
+      resolve:{value:input=>{
+        const stop=programSignal(agent)
+        const signal=stop&&input.signal?AbortSignal.any([input.signal,stop]):stop??input.signal
+        return baseRuntime.resolve({...input,signal})
+      }},
+      run:{value:spec=>baseRuntime.run(spec)},
+      release:{value:owner=>baseRuntime.release(owner)}
+    }):baseRuntime
+    const registry=new PtcToolRegistry(scope.ctx,{name:PROGRAM_NAME,description:PROGRAM_DESCRIPTION,runtime})
+    const removeBinding=registry.register(drawingTool)
     const removeTool=scope.ctx.tools.include(registry)
     let removePrompt
     try{removePrompt=scope.ctx.systemPrompt.section(PROGRAM_GUIDANCE)}catch(error){removeTool();scope.dispose?.();throw error}
     scope.ctx.effect?.(()=>()=>{if(scopes.get(agent)?.scope===scope)scopes.delete(agent)},'dsh-drawing-agent-scope')
-    entry={scope,remove:()=>{try{removePrompt?.()}finally{removeTool?.();void scope.dispose?.()}}}
+    entry={scope,remove:()=>{try{removePrompt?.()}finally{removeTool?.();removeBinding?.();registry.dispose?.();void scope.dispose?.()}}}
     scopes.set(agent,entry)
   }
   const unregisterAgent=(agent)=>{
@@ -61,8 +73,6 @@ export function mountDrawingRunCode({owner,base,drawingTool,PtcToolRegistry,crea
     for(const off of unsubs)off?.()
     for(const agent of [...scopes.keys()])unregisterAgent(agent)
     presetInjection?.dispose?.()
-    removeBinding?.()
-    registry.dispose?.()
   }
 }
 
@@ -80,7 +90,7 @@ export function installDrawingRunCode(ctx,drawingTool,options={}){
   const injection=ctx.inject?.(['ptcRuntime','workingDirectory','tools','agents','systemPrompt'],owner=>{
     void Promise.resolve(load()).then(deps=>{
       if(stopped)return
-      disposeManager=mountDrawingRunCode({owner,base:owner,drawingTool,...deps,standardPreset:options.standardPreset??STANDARD_PRESET})
+      disposeManager=mountDrawingRunCode({owner,base:owner,drawingTool,...deps,programSignal:options.programSignal,standardPreset:options.standardPreset??STANDARD_PRESET})
     }).catch(error=>ctx.logger?.warn?.(`dsh-drawing code execution unavailable: ${String(error)}`))
     owner.effect?.(()=>()=>{stopped=true;disposeManager()})
   })
