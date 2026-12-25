@@ -1,0 +1,50 @@
+id: drawing-L4-sketch-guides
+level: L4
+title: 同一幅图中的圈、箭头、草稿及打叉目标
+plugins: [drawing]
+covers: [sketch-guides]
+steps:
+  - say: 请打开一起画画的空白画布。
+    expect:
+      ui: [{role: img, name: 绘画画布}]
+  - do:
+      - drag:
+          role: img
+          name: 绘画画布
+          steps: 3
+          points: [[0.2,0.12],[0.25,0.15],[0.27,0.22],[0.25,0.29],[0.2,0.32],[0.15,0.29],[0.13,0.22],[0.15,0.15],[0.2,0.12]]
+      - {wait: 600}
+      - drag:
+          role: img
+          name: 绘画画布
+          steps: 4
+          points: [[0.52,0.4],[0.77,0.19],[0.7,0.19],[0.77,0.19],[0.74,0.28]]
+      - {wait: 600}
+      - drag:
+          role: img
+          name: 绘画画布
+          steps: 4
+          points: [[0.08,0.82],[0.29,0.46],[0.45,0.7],[0.54,0.54],[0.73,0.82]]
+      - {wait: 600}
+      - drag: {role: img, name: 绘画画布, from: [0.81,0.66], to: [0.94,0.66]}
+      - {wait: 600}
+      - drag: {role: img, name: 绘画画布, from: [0.84,0.6], to: [0.91,0.72]}
+      - {wait: 600}
+      - drag: {role: img, name: 绘画画布, from: [0.84,0.72], to: [0.91,0.6]}
+      - {wait: 1200}
+      - {capture_canvas: guides}
+    expect: {canvas: [{objects: 6}]}
+  - say: 请画一幅简单的风景。在我圈的地方画太阳，箭头指的地方画只飞鸟，把下面的轮廓变成一座绿色的山。右下角打叉的短横线删掉。
+    expect:
+      canvas: [{min_objects: 3}]
+      captures_removed: [guides]
+      review_visual: 太阳在左上，飞鸟在右上箭头尖端，绿色山体沿原轮廓，短线和指示标记都已消失。
+  - do:
+      - {capture_canvas: landscape}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {wait: 500}
+    expect: {exact_capture: guides}
+  - do:
+      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {wait: 500}
+    expect: {exact_capture: landscape}

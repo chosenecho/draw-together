@@ -37,7 +37,7 @@ test('stop during an active stroke rejects pending and later writes; stale stop 
 test('hand edit after read requires reread, work switch invalidates original task',async t=>{
  const h=fixture(t)
  await h.run('read')
- await h.send('commit',{objects:[]})
+ await h.send('commit',{objects:[{id:'pen',type:'circle',x:30,y:40,r:5,fill:'#000000',stroke:'none',strokeWidth:0}]})
  assert.equal((await h.draw()).error.code,'CANVAS_CHANGED')
  assert.equal((await h.run('read')).version,1)
  assert.equal((await h.draw()).success,true)
@@ -48,7 +48,7 @@ test('hand edit after read requires reread, work switch invalidates original tas
 })
 
 test('attachment completion rechecks revision and generation',async t=>{
- const h=fixture(t,{saveImage:async()=>{await h.send('commit',{objects:[]});return 'image'}})
+ const h=fixture(t,{saveImage:async()=>{await h.send('commit',{objects:[{id:'pen',type:'circle',x:30,y:40,r:5,fill:'#000000',stroke:'none',strokeWidth:0}]});return 'image'}})
  assert.equal((await h.run('read')).error.code,'CANVAS_CHANGED')
 })
 

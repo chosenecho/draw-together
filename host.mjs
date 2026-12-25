@@ -10,6 +10,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  function create(sid,root){
   const epoch=crypto.randomUUID(),row=table.get(sid)
   const saved=row&&JSON.parse(row.data)
+  const fileBaseline={}
   if(saved&&saved.root!==root)throw Error('工作区已更换，原作品仍保留')
   const listeners=new Set(),hands=new Map(),receipts=new Set(saved?.receipts)
   let durable=[...receipts],writing=0,touched=Date.now(),running=0
@@ -28,8 +29,8 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     if(!ctx.sessions.get(sid))throw Error('会话不可用')
     await check()
    }
-   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined)
-   if(action==='load')return readDrawing(ctx,sid,data.path)
+   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline)
+   if(action==='load')return readDrawing(ctx,sid,data.path,fileBaseline)
    if(action==='list')return listDrawings(ctx,sid)
    throw Error('未知文件操作')
   }

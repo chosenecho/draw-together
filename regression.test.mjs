@@ -124,7 +124,7 @@ test('AI 主动新建后同轮能在新作品绘画',async()=>{
 })
 test('确认放弃后重新核验请求，失效时保留原作品',async()=>{
   const {m,calls}=fixture()
-  m.commit(m.doc)
+  m.commit({...m.doc,width:m.doc.width+1})
   const before=m.doc
   let valid=true
   m.confirmDiscard=async()=>{valid=false;return true}
@@ -246,7 +246,7 @@ test('导出超过工作区上限的 SVG 时提示并拒绝不可重开的文件
 test('AI 打开等待确认时宿主任务过期，自动解锁和关闭确认',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
   const {m,calls}=fixture()
-  m.commit(m.doc)
+  m.commit({...m.doc,width:m.doc.width+1})
   const doc=m.doc
   let asked=false,valid=true
   m.confirmDiscard=()=>{asked=true;return new Promise(()=>{})}

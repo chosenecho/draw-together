@@ -1,0 +1,53 @@
+id: drawing-marker-history
+level: L3
+title: 在定位线处绘制篱笆并往返历史
+plugins: [drawing]
+covers: [DM-01, DM-03]
+steps:
+  - say: 请打开画布。
+    script: [{tool: drawing_canvas, args: {action: state}}]
+    expect:
+      ui: [{role: img, name: 绘画画布}]
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - drag: {role: img, name: 绘画画布, from: [0.23, 0.59], to: [0.76, 0.59]}
+      - {wait: 900}
+      - {capture_canvas: line}
+    expect:
+      canvas: [{objects: 1}]
+  - say: 在我画线的地方加一道木篱笆。
+    script:
+      - {tool: drawing_canvas, args: {action: read}}
+      - tool: drawing_canvas
+        args:
+          action: replace
+          ids: ['$last.objects.0.id']
+          objects:
+            - {type: rect, x: 275, y: 380, width: 22, height: 180, fill: '#805338'}
+            - {type: rect, x: 581, y: 380, width: 22, height: 180, fill: '#805338'}
+            - {type: rect, x: 891, y: 380, width: 22, height: 180, fill: '#805338'}
+            - {type: rect, x: 260, y: 420, width: 670, height: 20, fill: '#d39768'}
+            - {type: rect, x: 260, y: 500, width: 670, height: 20, fill: '#d39768'}
+      - {tool: drawing_canvas, args: {action: save, path: drawings/fence.svg}}
+    expect:
+      canvas: [{objects: 5}]
+      captures_removed: [line]
+      files:
+        drawings/fence.svg: {contains: ['#805338'], absent: ['#2463eb']}
+  - do:
+      - {capture_canvas: fence}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {wait: 400}
+    expect: {exact_capture: line}
+  - do:
+      - {press: Control+z}
+      - {wait: 400}
+    expect: {canvas: [{objects: 0}]}
+  - do:
+      - {press: Control+y}
+      - {wait: 400}
+    expect: {exact_capture: line}
+  - do:
+      - {press: Control+Shift+z}
+      - {wait: 400}
+    expect: {exact_capture: fence}

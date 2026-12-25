@@ -49,6 +49,16 @@ class ScenarioTests(unittest.TestCase):
             self.assertNotIn('allowed_tools', case)
             self.assertFalse(any('script' in step for step in case['steps']))
 
+    def test_red_outline_and_marker_checks(self):
+        guide = {'id':'g', 'type':'path', 'stroke':'#2463eb'}
+        circle = {'id':'r', 'type':'circle', 'stroke':'#ff0000', 'stroke-width':'6', 'fill':'none'}
+        want = {'canvas':[{'red_circle':True}], 'captures_unchanged':['line']}
+        self.check(want, objects=[guide,circle], captures={'line':[guide]})
+        with self.assertRaises(scenario.StepFailed):
+            self.check(want, objects=[guide,{**circle,'stroke-width':'0'}], captures={'line':[guide]})
+        with self.assertRaises(scenario.StepFailed):
+            self.check({'captures_removed':['line']}, objects=[guide,circle], captures={'line':[guide]})
+
     def test_misspelled_condition_fails(self):
         with self.assertRaisesRegex(scenario.StepFailed, 'min_objets'):
             self.check({'min_objets': 10})

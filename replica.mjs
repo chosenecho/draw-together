@@ -147,6 +147,37 @@ export function replica(sid,ready,show,close,release){
   tail=result.catch(fail)
   return result
  }
+ // Chain only acknowledged local history moves. Never adopt an unrelated
+ // revision from a subscription or a different window during a queued burst.
+ let pendingHistory
+ function moveHistory(action){
+  const previous=pendingHistory
+  const move=pendingHistory={generation:s.generation,revision:s.revision,epoch}
+  const result=tail.then(async()=>{
+   if(previous){
+    if(!previous.confirmed||previous.generation!==move.generation||previous.epoch!==move.epoch)
+     throw Error('历史操作未确认，请核对画布')
+    move.revision=previous.revision
+   }
+   if(move.epoch!==epoch||move.generation!==s.generation||move.revision!==s.revision)
+    throw Error('画布已更新，请核对后重试')
+   if(s.aiWriteLock)throw Error('AI 正在绘画')
+   if(action==='undo'?s.canUndo:s.canRedo){
+    const frame=await call(action,{id:crypto.randomUUID(),generation:move.generation,revision:move.revision})
+    accept(frame)
+    move.revision++
+    if(frame.epoch!==move.epoch||frame.state.generation!==move.generation||frame.state.revision!==move.revision)
+     throw Error('画布已更新，请核对历史操作')
+   }
+   move.confirmed=true
+   return true
+  }).catch(async e=>{
+   try{accept(await call('snapshot'))}catch{}
+   throw e
+  }).finally(()=>{if(pendingHistory===move)pendingHistory=null})
+  tail=result.catch(fail)
+  return result
+ }
  function submit(action,extra={}){
   const id=hand&&['commit','update'].includes(action)?hand:crypto.randomUUID()
   const data={id,generation:s.generation,revision:s.revision,...extra}
@@ -185,7 +216,7 @@ export function replica(sid,ready,show,close,release){
   editText:(target,text,revision)=>submit('update',{target,changes:{text},revision}),
   updateObject:(target,changes,revision)=>submit('update',{target,changes,revision}),
   save:()=>submit('save'),saveAs:path=>submit('copy',{path}),newDocument:()=>change('new'),open:path=>change('open',path),
-  undo:()=>submit('undo'),redo:()=>submit('redo'),
+  undo:()=>moveHistory('undo'),redo:()=>moveHistory('redo'),
   async stopTurn(){
    try{accept(await call('stop',{generation:s.generation,turnId:s.turnId}))}
    catch{set({error:'停止结果待核对'})}

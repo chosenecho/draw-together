@@ -37,6 +37,10 @@ def test(args):
     out = Path(args.out or "testkit-results").resolve()
     status = 0
     for case in cases:
+        if args.preset:
+            if args.level != 'L4':
+                raise SystemExit('--preset is for live L4 scenarios only')
+            case['preset'] = {'standard':'标准模式', 'ptc':'PTC 模式'}[args.preset]
         result = scenario.Session(cfg, args.level, case, out / case["id"]).run()
         print(json.dumps(result, ensure_ascii=False))
         status |= result.get("status") != "pass"
@@ -49,6 +53,7 @@ commands.add_parser("check")
 run = commands.add_parser("test")
 run.add_argument("--level", default="L3")
 run.add_argument("--case")
+run.add_argument("--preset", choices=["standard", "ptc"])
 run.add_argument("--out", type=Path)
 args = parser.parse_args()
 result = {"check": check, "test": test}[args.command](args)

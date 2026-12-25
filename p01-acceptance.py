@@ -32,7 +32,7 @@ def verify(page, root, out, report):
         report['screenshots'].append(name + '.png')
 
     def button(name):
-        return root.get_by_role('button', name=name, exact=True)
+        return root.get_by_role('button', name=name, exact=name not in ('撤销（Undo）','重做（Redo）'))
 
     def item(name):
         return button(name).or_(root.get_by_role('menuitem', name=name, exact=True))
@@ -48,7 +48,7 @@ def verify(page, root, out, report):
     objects = svg.locator('[data-id]')
     expect(svg).to_be_visible()
     expect(objects).to_have_count(0)
-    expect(button('撤销')).to_be_disabled()
+    expect(button('撤销（Undo）')).to_be_disabled()
     shot('01-empty')
 
     def point(x, y):
@@ -100,13 +100,13 @@ def verify(page, root, out, report):
     button('橡皮擦').click()
     drag((500,140),(500,250))
     expect(path).to_have_count(2)
-    button('撤销').click()
+    button('撤销（Undo）').click()
     expect(path).to_have_count(1)
     button('形状').click()
     item('箭头').click()
     drag((130,310),(720,460))
     expect(path).to_have_count(2)
-    button('撤销').click()
+    button('撤销（Undo）').click()
     w = svg.bounding_box()['width']
     button('放大').click()
     require(svg.bounding_box()['width'] > w)

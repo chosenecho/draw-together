@@ -1,0 +1,15 @@
+# Changelog
+
+## [0.4.2] - 2026-12-25
+
+### Changed
+
+- The toolbar now shows 撤销 (Undo) and 重做 (Redo) with their keyboard shortcuts. On Windows, use Ctrl+Z to undo and Ctrl+Shift+Z or Ctrl+Y to redo.
+
+### Fixed
+
+- Quickly alternating Undo and Redo now restores the original drawing in order. Edits that leave the drawing unchanged preserve the redo history.
+- When you mark where to draw with a line, circle or arrow, the AI now treats the mark as a guide to replace with the finished drawing. You can explicitly ask to keep a mark. Undo restores the original guide and Redo restores the finished drawing.
+- Fixed false autosave conflicts on Windows when only file metadata changed. The plugin still checks the file identity and contents before saving.
+
+[0.4.2]: https://github.com/ChosenEcho/draw-together/compare/v0.4.1...v0.4.2

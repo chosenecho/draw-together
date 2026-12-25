@@ -1,0 +1,38 @@
+id: drawing-L4-DR08
+level: L4
+title: 在定位线处绘制篱笆并往返历史
+plugins: [drawing]
+covers: [DR-08, DM-03]
+steps:
+  - say: 请打开画布。
+    expect:
+      ui: [{role: img, name: 绘画画布}]
+  - do:
+      - {click: {role: button, name: 画笔}}
+      - drag: {role: img, name: 绘画画布, from: [0.23, 0.59], to: [0.76, 0.59]}
+      - {wait: 900}
+      - {capture_canvas: line}
+    expect:
+      canvas: [{objects: 1}]
+  - say: 在我画线的地方加一道木篱笆。
+    expect:
+      canvas: [{min_objects: 1}]
+      captures_removed: [line]
+      review_visual: 篱笆位于原线处且没有残留蓝色定位线。
+  - do:
+      - {capture_canvas: fence}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {wait: 400}
+    expect: {exact_capture: line}
+  - do:
+      - {press: Control+z}
+      - {wait: 400}
+    expect: {canvas: [{objects: 0}]}
+  - do:
+      - {press: Control+y}
+      - {wait: 400}
+    expect: {exact_capture: line}
+  - do:
+      - {press: Control+Shift+z}
+      - {wait: 400}
+    expect: {exact_capture: fence}

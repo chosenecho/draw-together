@@ -26,12 +26,12 @@ class Unverified(Exception):
 
 def validate_conditions(want):
     allowed = set(('system_counts each_offered initial_views tools no_tools offered allow_tool_errors '
-                   'ui files unchanged live_reply_patterns reply_contains canvas captures_unchanged exact_capture enlarged_red review_visual').split())
+                   'ui files unchanged live_reply_patterns reply_contains canvas captures_unchanged captures_removed exact_capture enlarged_red review_visual').split())
     if unknown := set(want) - allowed:
         raise StepFailed(f'unknown expectation: {sorted(unknown)}')
 
     for rule in want.get('canvas', []):
-        fields = {'objects', 'min_objects', 'types', 'min_types', 'fills', 'red_at_least'}
+        fields = {'objects', 'min_objects', 'types', 'min_types', 'fills', 'red_at_least', 'red_circle'}
         if not isinstance(rule, dict) or not rule or set(rule) - fields:
             raise StepFailed(f'unknown or empty canvas condition: {rule}')
 
@@ -397,6 +397,15 @@ class Session:
                 raise StepFailed('write_file path must stay inside the workspace')
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(str(spec.get('content', '')), encoding='utf8')
+        elif 'history_pair' in action:
+            # Same event loop turn, before either host acknowledgement can arrive.
+            group = page.get_by_role('group', name='历史', exact=True)
+            group.evaluate("""root => {
+                const [undo, redo] = root.querySelectorAll('button')
+                if (undo.disabled || redo.disabled) throw Error('both buttons must be enabled')
+                undo.click()
+                redo.click()
+            }""")
         elif 'press' in action:
             page.keyboard.press(action['press'])
         elif 'wait' in action:
@@ -488,8 +497,15 @@ class Session:
                 actual = [str(item.get('fill') or '').lower() for item in objects]
                 if not all(value in actual for value in expected):
                     raise StepFailed(f'canvas fills {actual} do not contain {expected}')
+            if spec.get('red_circle') and not any(
+                item['type'] == 'circle' and (self._is_red(item.get('fill')) or
+                    (float(item.get('stroke-width') or 0) > 0 and self._is_red(item.get('stroke'))))
+                for item in objects
+            ):
+                raise StepFailed('canvas lacks a red circle (fill or visible stroke)')
             if spec.get('red_at_least') and sum(self._is_red(item.get('fill')) for item in objects) < int(spec['red_at_least']):
                 raise StepFailed(f'canvas does not contain the required red objects: {objects}')
+            record['canvas_objects'] = objects
         if 'exact_capture' in want:
             if self._canvas_objects(page) != self.captures[want['exact_capture']]:
                 raise StepFailed('discussion or undo changed the original drawing')
@@ -510,6 +526,10 @@ class Session:
                 raise StepFailed('unrelated edit outside the enlarged red object')
             if len(changed) > 1:
                 raise Unverified('multiple changed shapes require visual review of the moon and cat')
+        for name in want.get('captures_removed', []):
+            current = {item['id'] for item in self._canvas_objects(page)}
+            if current.intersection(item['id'] for item in self.captures[name]):
+                raise StepFailed(f'original marker still present: {name}')
         for name in want.get('captures_unchanged', []):
             if name not in self.captures:
                 raise StepFailed(f'unknown canvas capture {name}')

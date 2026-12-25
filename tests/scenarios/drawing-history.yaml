@@ -1,0 +1,41 @@
+id: drawing-history
+level: L3
+title: 手绘和 AI 交替后快速往返与快捷键
+plugins: [drawing]
+covers: [DH-01, DH-02, DH-03, DH-04]
+steps:
+  - say: 请画一个圆。
+    script:
+      - {tool: drawing_canvas, args: {action: state}}
+      - {tool: drawing_canvas, args: {action: draw, objects: [{type: circle, x: 300, y: 280, r: 60}]}}
+    expect: {canvas: [{objects: 1}]}
+  - do:
+      - {capture_canvas: original}
+      - drag: {role: img, name: 绘画画布, from: [0.22, 0.51], to: [0.71, 0.51]}
+      - {wait: 1000}
+      - {capture_canvas: both}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {wait: 1000}
+    expect: {exact_capture: original}
+  - do:
+      - {history_pair: true}
+      - {wait: 600}
+    expect: {exact_capture: original}
+  - do:
+      - {press: Control+z}
+      - {wait: 400}
+    expect: {canvas: [{objects: 0}]}
+  - do:
+      - {press: Control+y}
+      - {wait: 400}
+    expect: {exact_capture: original}
+  - do:
+      - {press: Control+Shift+z}
+      - {wait: 400}
+    expect: {exact_capture: both}
+  - do:
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {wait: 1000}
+      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {wait: 500}
+    expect: {exact_capture: both}

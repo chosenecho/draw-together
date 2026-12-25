@@ -1,0 +1,24 @@
+id: drawing-L4-DR10
+level: L4
+title: 对话往返与按钮共享历史
+plugins: [drawing]
+covers: [DR-10]
+steps:
+  - say: 打开画布。
+    expect: {ui: [{role: img, name: 绘画画布}]}
+  - do:
+      - drag: {role: img, name: 绘画画布, from: [0.23, 0.39], to: [0.76, 0.39]}
+      - {wait: 900}
+      - {capture_canvas: first}
+      - drag: {role: img, name: 绘画画布, from: [0.23, 0.69], to: [0.76, 0.69]}
+      - {wait: 900}
+      - {capture_canvas: both}
+    expect: {canvas: [{objects: 2}]}
+  - say: 把这幅画撤销两步。
+    expect: {canvas: [{objects: 0}]}
+  - say: 重做一步，恢复刚才撤销的第一笔。
+    expect: {exact_capture: first}
+  - do:
+      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {wait: 500}
+    expect: {exact_capture: both}

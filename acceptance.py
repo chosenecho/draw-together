@@ -37,7 +37,7 @@ def verify(page):
     def click(name):
         if name == '绘画' and not page.get_by_role('button', name=name, exact=True).count():
             page.get_by_role('button', name='打开右侧边栏', exact=True).click()
-        page.get_by_role('button', name=name, exact=True).first.click()
+        page.get_by_role('button', name=name, exact=name not in ('撤销（Undo）','重做（Redo）')).first.click()
 
     def drag(x,y,dx,dy):
         b = svg.bounding_box()
@@ -63,10 +63,10 @@ def verify(page):
     expect(paths).to_have_count(2)
     a,b = paths.evaluate_all('els=>els.map(e=>e.getBoundingClientRect().toJSON())')
     assert a['right'] < b['left'] and min(a['width'],b['width']) > 40
-    click('撤销')
+    click('撤销（Undo）')
     expect(paths).to_have_count(1)
     assert paths.first.get_attribute('d') == original
-    click('重做')
+    click('重做（Redo）')
     expect(paths).to_have_count(2)
     click('形状')
     page.get_by_role('menuitem', name='圆形', exact=True).click()
@@ -75,7 +75,7 @@ def verify(page):
     drag(390,245,58,0)
     expect(circles).to_have_count(0)
     expect(paths).to_have_count(2)
-    click('撤销')
+    click('撤销（Undo）')
     expect(circles).to_have_count(1)
     print('PASS partial erasure, object erasure, undo/redo')
     page.wait_for_timeout(1600)
@@ -89,10 +89,10 @@ def verify(page):
     assert job('replace',**args)['success']
     expect(paths).to_have_count(6)
     assert 'error' in job('replace',**args)
-    click('撤销')
+    click('撤销（Undo）')
     expect(paths).to_have_count(2)
     expect(circles).to_have_attribute('stroke',circle['stroke'])
-    click('重做')
+    click('重做（Redo）')
     expect(paths).to_have_count(6)
     print('PASS simulated replacement, stale version, one-step undo/redo')
     page.wait_for_timeout(1300)

@@ -1,0 +1,18 @@
+id: drawing-L4-DR09
+level: L4
+title: 明确保留线条
+plugins: [drawing]
+covers: [DR-09]
+steps:
+  - say: 打开画布。
+    expect: {ui: [{role: img, name: 绘画画布}]}
+  - do:
+      - drag: {role: img, name: 绘画画布, from: [0.23, 0.59], to: [0.76, 0.59]}
+      - {wait: 1000}
+      - {capture_canvas: line}
+    expect: {canvas: [{objects: 1}]}
+  - say: 在我画线的地方加一个红色圆形，保留原来的线。
+    expect:
+      canvas: [{min_objects: 2, red_circle: true}]
+      captures_unchanged: [line]
+      review_visual: 圆形在线上，原笔迹仍在。

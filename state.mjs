@@ -140,6 +140,9 @@ export function createDrawingModel(sid,{
   }
   function commit(next,source='user',mergeHistory=false,turn,acquire){
     if(s.aiWriteLock&&source!=='ai')throw Error('AI 正在绘画，请等待任务结束或停止后再编辑')
+    // An unchanged edit (e.g. confirming existing text) must not cut off Redo.
+    if(next.width===doc.width&&next.height===doc.height&&next.objects.length===doc.objects.length&&
+       next.objects.every((o,i)=>o===doc.objects[i]||JSON.stringify(o)===JSON.stringify(doc.objects[i])))return false
     const prior=new Map(doc.objects.map(o=>[o.id,o]))
     const now=clock(),last=doc.lastStroke
     const batch=source==='pen'&&last&&now>=last.time&&now-last.time<30000?last.batch:s.revision+1
@@ -373,12 +376,13 @@ export function createDrawingModel(sid,{
   function snapshot(){return {generation,revision:s.revision,target:s.path||'drawings/'+s.displayName}}
   async function view(){await call('view',{path:s.path,version:s.fileVersion,...snapshot(),visible:s.visible})}
   function edit(a,mergeHistory=false,turn,acquire){
-    const targets=a.action==='replace'?(a.ids??[a.id]):[a.id]
+    const multi=a.action==='replace'||a.action==='remove'
+    const targets=multi?(a.ids??[a.id]):[a.id]
     const ids=new Set(targets)
     let objects=[...doc.objects]
     const index=objects.findIndex(o=>ids.has(o.id)),old=objects[index]
-    if(a.action==='replace'&&(!ids.size||ids.size!==targets.length||objects.filter(o=>ids.has(o.id)).length!==ids.size))
-      throw Object.assign(Error('替换目标缺失或重复'),{code:'INVALID_TARGET_ID'})
+    if((a.action==='replace'||a.action==='remove'&&a.ids!==undefined)&&(!ids.size||ids.size!==targets.length||objects.filter(o=>ids.has(o.id)).length!==ids.size))
+      throw Object.assign(Error(a.action==='remove'?'删除目标缺失或重复':'替换目标缺失或重复'),{code:'INVALID_TARGET_ID'})
     if(a.action!=='draw'&&!old)throw Object.assign(Error('找不到目标图形'),{code:'TARGET_NOT_FOUND'})
     let changedIds=[a.id], object
     switch(a.action){
@@ -409,7 +413,10 @@ export function createDrawingModel(sid,{
         break
       }
       case 'update':checkFields(a.changes,old.type,false);objects[index]=patch(old,a.changes);break
-      case 'remove':objects.splice(index,1);break
+      case 'remove':
+        objects=objects.filter(o=>!ids.has(o.id))
+        changedIds=[...ids]
+        break
       case 'reorder':
         if(!Number.isInteger(a.to)||a.to<0||a.to>=objects.length)throw Error('图层位置无效')
         objects.splice(index,1)
@@ -417,7 +424,7 @@ export function createDrawingModel(sid,{
         break
       default:throw Error('未知绘画操作')
     }
-    commit({...doc,objects},'ai',mergeHistory,turn,acquire)
+    if(commit({...doc,objects},'ai',mergeHistory,turn,acquire)===false)return {changedIds:[]}
     return {changedIds}
   }
   async function execute(a,ctx,active,verify,turn,acquire){

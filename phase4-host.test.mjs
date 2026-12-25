@@ -40,7 +40,7 @@ test('new waits for a late subscriber, initial hidden state is not a close',asyn
 test('manual operation receipts survive reconnect and restart without duplicating history',async t=>{
  const h=fixture(t)
  const {state}=await h.send('snapshot')
- const input={id:'once',objects:[],revision:0,generation:state.generation}
+ const input={id:'once',objects:[{id:'first',type:'circle',x:30,y:40,r:5,fill:'#000000',stroke:'none',strokeWidth:0}],revision:0,generation:state.generation}
  await h.send('commit',input)
  assert.equal((await h.send('commit',input)).state.revision,1)
  const other=fixture(t,{rows:h.rows})

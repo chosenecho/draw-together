@@ -42,8 +42,8 @@ steps:
       ui:
         - {role: img, name: 绘画画布}
   - do:
-      - {click: {role: button, name: 撤销}}
-      - {click: {role: button, name: 撤销}}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {click: {role: button, name: 撤销（Undo）, exact: false}}
       - {click: {role: button, name: 保存作品}}
     expect:
       canvas:

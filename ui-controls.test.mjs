@@ -24,7 +24,7 @@ test('selection and rename UI are removed while file selection remains available
 test('editing tools remain available when no AI write lock is active', () => {
   const {tree} = renderSidebar({aiStatus:'', aiWriteLock:false, canUndo:true, canRedo:true})
   for (const name of ['撤销','重做','画笔','橡皮擦','形状','文字','平移','保存作品','更多操作']) {
-    const control = buttons(tree).find(b => labelOf(b) === name)
+    const control = buttons(tree).find(b => labelOf(b) === name || labelOf(b)?.startsWith(name+'（'))
     assert.ok(control, 'toolbar button exists: ' + name)
     assert.equal(control.props.disabled, false, name + ' is enabled')
   }
@@ -228,4 +228,19 @@ test('open dialog searches workspace works and recent works reopen from the file
   findAll(recent.getTree(),n=>n.props?.className==='dd-recent')[0].props.onClick()
   await new Promise(resolve=>setImmediate(resolve))
   assert.equal(opened.at(-1),'drawings/recent.svg')
+})
+
+test('Undo and Redo shortcuts honor the drawing lock and focused text inputs',()=>{
+ for(const locked of [true,false]){
+  const ui=renderSidebar({aiWriteLock:locked,canUndo:true,canRedo:true})
+  const panel=findAll(ui.tree,n=>n.type==='section'&&n.props.className==='dsh-drawing')[0]
+  const key=(key,shiftKey=false,input=false)=>panel.props.onKeyDown({
+   key,ctrlKey:true,shiftKey,target:{matches:()=>input},preventDefault(){}
+  })
+  key('z')
+  key('y')
+  key('z',true)
+  key('y',false,true)
+  assert.deepEqual(ui.calls,locked?[]:[{undo:true},{redo:true},{redo:true}])
+ }
 })
