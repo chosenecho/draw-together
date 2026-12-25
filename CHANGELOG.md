@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.3] - 2026-12-25
+
+### Changed
+
+- The installed plugin list now shows 一起画画 or Draw Together and a short description in your language.
+- The README walks you through sketching a path, adding a fence and editing a single tree.
+
 ## [0.4.2] - 2026-12-25
 
 ### Changed
@@ -13,3 +20,4 @@
 - Fixed false autosave conflicts on Windows when only file metadata changed. The plugin still checks the file identity and contents before saving.
 
 [0.4.2]: https://github.com/ChosenEcho/draw-together/compare/v0.4.1...v0.4.2
+[0.4.3]: https://github.com/ChosenEcho/draw-together/compare/v0.4.2...v0.4.3

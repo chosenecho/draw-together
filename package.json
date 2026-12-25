@@ -1,7 +1,8 @@
 {
   "icon": "./icons/icon.png",
   "name": "dsh-drawing",
-  "version": "0.4.2",
+  "description": "Sketch where you want something and let AI draw it. Keep editing on the same canvas, with undo and redo.",
+  "version": "0.4.3",
   "type": "module",
   "private": false,
   "scripts": {
@@ -15,6 +16,8 @@
     "esbuild": "0.27.2"
   },
   "exports": {
+    "./locale/en.json": "./locale/en.json",
+    "./locale/zh.json": "./locale/zh.json",
     ".": "./service.mjs",
     "./client": "./bundle.js",
     "./package.json": "./package.json",
@@ -41,6 +44,8 @@
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",
   "files": [
+    "locale/en.json",
+    "locale/zh.json",
     "icons/icon.png",
     "cordis.patch.yml",
     "index.mjs",
