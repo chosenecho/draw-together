@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.4] - 2026-12-26
+
+### Changed
+
+- Supports DeepSeek Harness `0.3.0-rc.1` through `0.3.0-rc.5`, inclusive.
+
 ## [0.4.3] - 2026-12-25
 
 ### Changed

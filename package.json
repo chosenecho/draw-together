@@ -2,7 +2,7 @@
   "icon": "./icons/icon.png",
   "name": "dsh-drawing",
   "description": "Sketch where you want something and let AI draw it. Keep editing on the same canvas, with undo and redo.",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "type": "module",
   "private": false,
   "scripts": {
@@ -39,7 +39,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": ">=0.3.0-rc.4"
+    "dsh": ">=0.3.0-rc.1 <=0.3.0-rc.5"
   },
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",

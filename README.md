@@ -24,7 +24,7 @@ AI 会根据画面和你的描述判断笔迹的用途。想留下某条参考�
 
 ## 安装与升级
 
-需要 DeepSeek Harness 0.3.0-rc.4 或更高版本和 Node.js 24 或更高版本。画布预览需要 Chrome、Edge 或 Chromium。
+支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。画布预览需要 Chrome、Edge 或 Chromium。
 
 在桌面端的插件页中，通过[一起试试插件索引](https://chosenecho.github.io/dsh-plugin-index/index.json)找到「一起画画」。安装或升级后完整重启 Harness。
 
