@@ -1,69 +1,86 @@
-<p align="center"><img src="https://raw.githubusercontent.com/ChosenEcho/draw-together/main/icons/icon.png" width="112" height="112" alt="一起画画 图标"></p>
+<p align="center"><img src="icons/icon.png" width="88" alt="一起画画图标"></p>
 
-<h1 align="center">一起画画 · Draw Together</h1>
+# 一起画画 · Draw Together
 
-<p align="center"><strong>你画几笔，AI 接着画。</strong></p>
+你先画几笔，让 AI 在同一张画布上补出细节，再接手修改。
 
-<p align="center"><a href="https://github.com/ChosenEcho/dsh-plugin-index">一起试试 · Try Together</a> · <a href="https://chosenecho.github.io/dsh-plugin-index/index.json">在 Harness 中发现全部插件</a></p>
+[一起试试](https://github.com/ChosenEcho/try-together) · [安装指南](https://github.com/ChosenEcho/try-together/blob/main/document/install.md) · [数据与隐私](https://github.com/ChosenEcho/try-together/blob/main/document/privacy.md) · [常见问题](#常见问题) · [反馈问题](https://github.com/ChosenEcho/try-together/issues/new/choose)
 
-一起画画是 DeepSeek Harness 的绘画插件。你和 AI 在同一张画布上轮流画。可以先说出想画的场景，也可以先画个草图，再让 AI 补上细节。画好后，你还能拿起画笔继续改。
+<a id="试着画一幅乡间小景"></a>
 
-## 试着画一幅乡间小景
+## 先试一次
 
-1. **画条小路。** 在侧栏打开画布，随手画一条弯线，告诉 AI「这是条小路，沿路种三棵树」。小路会留在画中。
-2. **加道篱笆。** 在路边画一条短线，说「在我画线的地方加一道木篱笆」。这次短线只用来标位置，画好篱笆后就会消失。
-3. **改一处细节。** 说「只把最左边那棵树的树冠改成橙色」。你也可以自己在树下添几朵花。
-
-AI 会根据画面和你的描述判断笔迹的用途。想留下某条参考线时，可以直接说「保留这条线」。
-
-## 修改、撤销和保存
-
-- **接手绘画。** 用画笔、橡皮擦、形状或文字工具修改作品。AI 正在画时，点击「停止」就能接手，已经画好的部分会保留。
-- **撤销和重做。** 手绘一笔算一步，AI 同一轮的修改合为一步。画完篱笆后点「撤销」能找回短线，点「重做」能恢复同一道篱笆。撤销后画了新内容，就不能再重做之前的修改。
-- **保存和分享。** 作品默认自动保存到工作区的 `drawings/` 目录。打开 SVG 可以接着编辑，导出 PNG 可以直接分享。遇到保存冲突时，用「另存为」保留两个版本。
+1. 在 DeepSeek Harness 中打开工作区，进入一个会话，点右侧「绘画」。用画笔画一条弯线。
+2. 在同一会话里说「保留这条弯线当小路，沿路画三棵树」。画完后，看看小路是否还在，树的位置是否合适。
+3. 在路边画一条短线，说「短线只标位置，请把它换成木篱笆」。如果 AI 已把短线换成篱笆，点一次「撤销」就能找回短线，点「重做」再看篱笆。
 
 ## 安装与升级
 
-当前源码支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。画布预览需要 Chrome、Edge 或 Chromium。
+一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，支持 Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
-在桌面端的插件页中，通过[一起试试插件索引](https://chosenecho.github.io/dsh-plugin-index/index.json)找到「一起画画」。安装或升级后完整重启 Harness。
+- **桌面端**在「插件 → 发现 → 添加索引源」中添加[系列索引](https://chosenecho.github.io/dsh-plugin-index/index.json)，搜索「一起画画」，核对包名 `dsh-drawing-together` 后安装并启用。
+- **Web 端**可在运行 Harness 的环境执行 `dsh plugin --profile web add "github:ChosenEcho/draw-together#v0.5.0"`。
+- **同名更新**前先保存作品并备份 Harness 配置。在「发现」里刷新，若显示「更新」即可升级 `dsh-drawing-together`。安装或更新后完整重启 Harness，回到原工作区，打开「绘画」核对作品。
 
-使用 Web 版时，可以运行以下命令安装插件。
+**从旧包 `dsh-drawing` 迁移到 0.5.0** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
 
-    dsh plugin --profile web add github:ChosenEcho/draw-together
+<a id="修改撤销和保存"></a>
 
-**旧版升级**　包名从 `dsh-drawing` 改为 `dsh-drawing-together`。先保存画布。保留原工作区的绘图文件和本地绘画数据。从 0.5.0 起，请备份当前 Harness 配置，先停用并移除旧包，再在同一环境安装新包，按原启用状态恢复并完整重启。不要同时启用两包。若安装失败，移除新包并从备份恢复旧版。
+## 使用方法
 
-从 0.4.0 之前的版本升级时，旧版内部草稿和撤销记录不会迁移。请先保存作品，升级后可以重新打开 SVG。多窗口中断时，可通过「找回草稿」逐份核对未确认的输入。
+- **指给 AI 看。** 用圈、箭头或短线标出位置，说明哪些笔迹要保留，哪些用完就删。只想改一处时，可以说「只把最左边那棵树的树冠改成橙色」。
+- **自己接着画。** 在底部工具栏选画笔、橡皮擦或形状。AI 正在绘制时，点「停止」可接手，已完成的修改会保留。收起侧栏或关闭页面不会停止后台绘画。
+- **加文字。** 选「文本框」，单击画纸或拖出一个框，输入「村口」。拖边框移动，拖控制点调整大小，用附近的操作栏改颜色和字号。点「完成」提交，按 Esc 取消本次编辑。要再改，选「文本框」后点已有文字。
+- **撤销和重做。** 手绘一笔算一步，AI 同一轮的修改合为一步。撤销后再画新内容，之前撤销的修改就不能重做了。
+- **保存和分享。** 手绘停笔约 700 毫秒后或 AI 绘画结束后，插件会尝试自动保存。离开前可点「保存」并检查结果。在「更多操作」里选「打开作品」继续编辑，或导出 SVG 留作源文件、导出 PNG 分享。
 
-## 开发文档
+## 数据与隐私
 
-[文档导航与历史清单](docs/README.md) · [开发约定](AGENTS.md)
+| 存放位置 | 保存的内容 |
+| --- | --- |
+| 当前工作区，默认在 `drawings/` | SVG 作品，包含笔迹和文字。单独打开 SVG 无法恢复原会话的撤销历史。 |
+| Harness 存储域 `drawing_works_v2` | 按会话记录当前作品、工作区、未保存的修改和编辑历史，供重连或重启后恢复。 |
+| 当前浏览器的 IndexedDB `dsh-drawing-input-v2` | 按页面路径和会话暂存尚未确认的输入，可能包含整幅草稿。清理站点数据前先检查「找回草稿」。 |
 
-日常运行受影响的 L0–L2 用例。提交、合并和正式发布前在本仓运行 `npm run regression`。参见[依赖与基线对比](docs/testing.md)和[需求覆盖清单](docs/coverage.md)。
+画布可见时，Harness 会把作品路径和版本号加入模型上下文。AI 调用画布查看工具时，Harness 会将整图或局部 PNG 预览作为附件，连同画布尺寸、版本和图形摘要返回给模型。AI 还可按需读取完整图形数据，包括文本框内容。**已生效但尚未保存的修改也可能被看到。**
 
-[产品需求](docs/PRD.md) · [架构设计](docs/architecture.md) · [界面交互](docs/ui-design.md) · [测试与验收](docs/testing.md)
+收起画布后，正在进行的任务仍可查看作品。停止、撤销、删除文件或卸载插件都无法撤回已经发给模型的内容。
 
-## 开发与复验
+## 卸载与回退
 
-单跑 Node 用例时，先执行 `npm ci --ignore-scripts`，再运行 `npm test`。修改构建输入后执行 `npm run build`，同步更新受影响的 `bundle.js`、`service.mjs` 和 `observe.js`。
+1. 停止绘画，完成文本框编辑，核对待恢复的草稿。把需要的版本分别另存为 SVG，备份作品和 Harness 配置。
+2. 在安装时使用的配置中停用并移除 `dsh-drawing-together`，完整重启 Harness。卸载后请单独检查工作区文件、宿主恢复记录和浏览器草稿，别依赖卸载来清除这些数据。
+3. 若要回退，移除新版后恢复升级前的配置和原版插件，再完整重启。先用备份副本检查旧版能否打开作品，尤其是新版编辑过的文本框。
 
-如选做真实模型复验，画一个圆，要求 AI 原地改成西瓜，再手绘一笔、逐步撤销并重开，检查各部分是否同步以及原稿能否恢复。
+## 常见问题
 
-### 0.3.5 阶段回顾
+**为什么别的软件导出的 SVG 打不开？**<br>
+插件能重开自己保存的可编辑 SVG。外部文件须位于当前工作区，不超过 5 MiB，且只使用支持的元素和属性。可编辑图形包括圆、矩形、直线、路径和文字。含分组、嵌入图片或复杂变换的 SVG 可能无法打开。PNG 不能还原为可编辑图形。
 
-以下为当时的测试安排和结果。当前覆盖见[产品回归覆盖](docs/coverage.md)。
+**提示作品已在别处修改，怎么保留两份？**<br>
+在「更多操作」中选「另存为」，换一个文件名保存当前画面。原路径保留磁盘上的版本。
 
-第二阶段宿主场景覆盖 `standard` 的 `drawing_run_code`、`ptc` 的原生 `run_code`、按 ID 局部修改、无关对象保留和非法批次的原子失败。工程回归只要求 L0–L2，可选宿主和模型检查见[本仓测试规范](docs/testing.md)。
+**重连后少了一笔，或者出现好几份草稿，怎么办？**<br>
+回到原浏览器、工作区和会话，先手动保存当前修改，再点「找回草稿」。多个窗口中断时可能各留一份，逐份核对，恢复后另存为不同文件。重启后若恢复了未保存的修改，先手动保存成功，再继续自动保存。
 
-第三阶段的精确交错由 `state-turn.test.mjs` 和 `phase3-turn.test.mjs` 用可控请求复现；隔离宿主场景覆盖真实 DSH 轮次下的两种代码预设和隐藏后的后续提交。顺序 L3 无法可靠产生部分异步注入时序；真实模型 DR-03 和 DR-04 的受控结果见[第五阶段验收记录](docs/acceptance-phase5.md)，未覆盖的 L3 场景保持 `UNVERIFIED`。
+**如何反馈问题？**<br>
+[提交问题](https://github.com/ChosenEcho/try-together/issues/new/choose)时请注明 Desktop 或 Web、Harness 和插件版本、Node.js 版本、复现步骤及实际结果。画面问题可用简单图形复现，附脱敏截图或日志。请勿上传私人作品、凭据或完整会话。
 
-第四阶段由 `state.test.mjs`、`ui-controls.test.mjs`、`wheel.test.mjs` 和 `phase4-host.test.mjs` 覆盖保存冲突、草稿恢复、工具属性、快捷键、指针锚定缩放、作品搜索、最近作品和 AI 新建。`drawing-P04-workspace`、`drawing-P04-interactions`、`drawing-P04-save-conflict` 和 `drawing-P04-export` 在隔离宿主中验证自动保存后重开、视图保持、快捷键与滚轮缩放、冲突另存和 SVG/PNG 导出；导出内容与尺寸另由本仓回归核对。
+<a id="开发文档"></a>
+<a id="开发与复验"></a>
 
-## 一起试试插件矩阵
+## 开发与维护
 
-[查看系列索引与其他独立插件](https://github.com/ChosenEcho/dsh-plugin-index)。反馈问题时请附 Harness 与 Node.js 版本、复现步骤与脱敏日志。请勿上传私人文档、凭据或完整会话记录。
+[文档导航与历史清单](https://github.com/ChosenEcho/draw-together/blob/main/docs/README.md) · [开发约定](https://github.com/ChosenEcho/draw-together/blob/main/AGENTS.md) · [版本变更](https://github.com/ChosenEcho/draw-together/blob/main/CHANGELOG.md) · [产品需求](https://github.com/ChosenEcho/draw-together/blob/main/docs/PRD.md) · [架构设计](https://github.com/ChosenEcho/draw-together/blob/main/docs/architecture.md) · [界面交互](https://github.com/ChosenEcho/draw-together/blob/main/docs/ui-design.md)
 
----
+先执行 `npm ci --ignore-scripts`，单跑 Node 用例用 `npm test`。修改构建输入后执行 `npm run build`，同步更新受影响的 `bundle.js`、`service.mjs` 和 `observe.js`。
 
-MIT License · 许可证文本见 [LICENSE](LICENSE)。第三方许可信息见仓库中的对应文件。
+日常运行受影响的 L0–L2 用例。提交、合并和正式发布前在本仓运行 `npm run regression`，按[测试与验收](https://github.com/ChosenEcho/draw-together/blob/main/docs/testing.md)和[需求覆盖清单](https://github.com/ChosenEcho/draw-together/blob/main/docs/coverage.md)核对差异与跳过项。真实宿主和真实模型复验均为可选项。
+
+<a id="035-阶段回顾"></a>
+
+0.3.5 阶段回顾见[第五阶段验收记录](https://github.com/ChosenEcho/draw-together/blob/main/docs/acceptance-phase5.md)。
+
+<a id="一起试试插件矩阵"></a>
+
+[系列插件索引](https://github.com/ChosenEcho/dsh-plugin-index) · [MIT License](LICENSE)
