@@ -14,6 +14,10 @@
 2. 在同一会话里说「保留这条弯线当小路，沿路画三棵树」。画完后，看看小路是否还在，树的位置是否合适。
 3. 在路边画一条短线，说「短线只标位置，请把它换成木篱笆」。如果 AI 已把短线换成篱笆，点一次「撤销」就能找回短线，点「重做」再看篱笆。
 
+[周末读书会实机示例](https://github.com/ChosenEcho/try-together/blob/main/document/showcase/README.md#一起画画) · [下载 21 秒演示](https://raw.githubusercontent.com/ChosenEcho/try-together/main/document/showcase/draw.mp4)　示例使用脚本模型。
+
+[![一起画画 · 拖动文本框调整大小](https://raw.githubusercontent.com/ChosenEcho/try-together/main/document/showcase/draw-size.png)](https://github.com/ChosenEcho/try-together/blob/main/document/showcase/README.md#一起画画)
+
 ## 安装与升级
 
 一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，支持 Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
