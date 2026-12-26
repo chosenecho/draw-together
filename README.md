@@ -20,9 +20,11 @@
 
 ## 安装与升级
 
+[复制安装源地址](https://chosenecho.github.io/try-together-index/) · [让 AI 用命令行安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
+
 一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，支持 Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
-- **桌面端**在「插件 → 发现 → 添加索引源」中添加[系列索引](https://chosenecho.github.io/dsh-plugin-index/index.json)，搜索「一起画画」，核对包名 `dsh-drawing-together` 后安装并启用。
+- **桌面端**先在「插件 → 实验性插件」开启「自定义插件索引」，再在「发现 → 添加索引源」中添加[系列索引](https://chosenecho.github.io/try-together-index/index.json)，搜索「一起画画」，核对包名 `dsh-drawing-together` 后安装并启用。
 - **Web 端**可在运行 Harness 的环境执行 `dsh plugin --profile web add "github:ChosenEcho/draw-together#v0.5.0"`。
 - **同名更新**前先保存作品并备份 Harness 配置。在「发现」里刷新，若显示「更新」即可升级 `dsh-drawing-together`。安装或更新后完整重启 Harness，回到原工作区，打开「绘画」核对作品。
 
@@ -87,4 +89,4 @@
 
 <a id="一起试试插件矩阵"></a>
 
-[系列插件索引](https://github.com/ChosenEcho/dsh-plugin-index) · [MIT License](LICENSE)
+[系列插件索引](https://github.com/ChosenEcho/try-together-index) · [MIT License](LICENSE)
