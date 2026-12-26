@@ -14,7 +14,7 @@ BUG-001 的基线是 0.3.6。切换会话后，原会话的前端轮询停止，
 | 后端绘画服务（`host.mjs`、`state.mjs`） | 按会话管理作品状态、编辑权、版本、操作提交、历史和保存调度。只承认通过全部检查并生效的修改。 |
 | 矢量模型（`model.mjs`） | 定义画布尺寸、图层顺序、路径、直线、矩形、圆形和文字。校验对象和内部 ID，解析与生成可编辑 SVG。 |
 | 观察与渲染（`observe.mjs`、`renderer.mjs`） | 按指定作品版本测量边界、生成预览和区域标注，向模型提供可追溯至同一快照的图形数据和附件。 |
-| 文件与恢复（`files.mjs` 及 Host 存储） | 用 `workspaceFiles.scopeOf` 与 `ctx.fs` 处理工作区权限、路径、版本、SVG 读写。用 `storageDomain` 记录作品关联、恢复信息与待核对操作。 |
+| 文件与恢复（`files.mjs` 及 Host 存储） | 校验 `workspaceFiles.scopeOf` 的会话 ID 和唯一的 `roots` 绑定，仅接受 `host.kind === "local"` 且 `rootDir` 为本机绝对路径。用 `ctx.fs` 处理路径、版本和 SVG 读写，落盘前再次核对根目录。用 `storageDomain` 记录作品关联、恢复信息与待核对操作。 |
 | 客户端（`client.js`、`replica.mjs`、`ui.mjs`） | 渲染订阅的矢量场景，处理实时手势、文字输入、视图、停止和下载。保留未确认输入的本地恢复能力。 |
 
 ## 会话、作品与同步
@@ -30,6 +30,8 @@ BUG-001 的基线是 0.3.6。切换会话后，原会话的前端轮询停止，
 | --- | --- |
 | `standard` | 简单操作直接调用 `drawing_canvas`。通过 DSH `PtcToolRegistry` 注册仅绑定画布工具的 `drawing_run_code`。 |
 | `ptc` | 通过原生 `run_code` 调用 `drawing_canvas`，不重复注册代码入口。 |
+
+DSH `0.4.0-alpha.2` 的 Node PTC 使用严格模式 `scoped-repl`。程序可用顶层 `await` 和 `inspect(...)`，不能用顶层 `return`。专用入口透传宿主给出的 `stateOwner`，仅合并本轮绘画与调用方的取消信号。
 
 两种入口共用同一作品、编辑权、停止检查和历史。几何计算、布局和图形生成复用 DSH PTC，代码直接提交可编辑图形，返回必要结果。保留 `drawing_canvas` 的作品管理、画布观察、编辑、视图、保存、导出和历史操作。不恢复自有绘画语言、`script` 或对象选择、框选流程。
 

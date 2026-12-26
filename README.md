@@ -20,11 +20,11 @@
 
 ## 安装与升级
 
-一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，支持 Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
+一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，此分支仅适配 Harness `0.4.0-alpha.2`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
-- **桌面端**在「插件 → 发现 → 添加索引源」中添加[系列索引](https://chosenecho.github.io/dsh-plugin-index/index.json)，搜索「一起画画」，核对包名 `dsh-drawing-together` 后安装并启用。
-- **Web 端**可在运行 Harness 的环境执行 `dsh plugin --profile web add "github:ChosenEcho/draw-together#v0.5.0"`。
-- **同名更新**前先保存作品并备份 Harness 配置。在「发现」里刷新，若显示「更新」即可升级 `dsh-drawing-together`。安装或更新后完整重启 Harness，回到原工作区，打开「绘画」核对作品。
+本分支保留了原包名和产品版本。请从 `alpha` 工作树执行 `npm ci --ignore-scripts`、`npm run build` 和 `npm pack`，使用本次生成的安装包。已发布的同版本标签和索引包不包含本分支改动。
+
+在隔离的 Harness 环境中，Web 端执行 `dsh plugin --profile web add "<本次生成的 .tgz 绝对路径>"`。安装或更新前先保存作品并备份配置，安装后完整重启 Harness。请打开只有一个本地根目录的工作区。远程工作区、多根工作区或无法确认根目录时，画布不可用。回到原本地工作区后可继续使用原有作品。
 
 **从旧包 `dsh-drawing` 迁移到 0.5.0** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
 

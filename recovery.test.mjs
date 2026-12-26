@@ -1,3 +1,4 @@
+import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fixture} from './host-fixture.mjs'
@@ -28,7 +29,7 @@ test('unconfirmed input fails closed, retries storage and never acknowledges an 
 })
 
 test('idle sweep releases historical works and rounds but retains subscriptions and active work',async t=>{
- const rounds=new Map(),ctx={sessions:{get:()=>true},workspaceFiles:{scopeOf:async()=>({workspaceRoot:'workspace'})}}
+ const rounds=new Map(),ctx={sessions:{get:()=>true},workspaceFiles:{scopeOf:sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:resolve('workspace')}]})}}
  const host=createHost(ctx,{get(){},put(){}},rounds)
  t.after(()=>host.dispose())
  for(let i=0;i<1000;i++){

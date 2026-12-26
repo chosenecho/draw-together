@@ -1,6 +1,6 @@
 import {createDrawingModel} from './state.mjs'
 import {createRenderer} from './renderer.mjs'
-import {readDrawing,writeDrawing,listDrawings} from './files.mjs'
+import {drawingRoot,readDrawing,writeDrawing,listDrawings} from './files.mjs'
 import {toSVG} from './model.mjs'
 
 const error=(code,message)=>Object.assign(Error(message),{code})
@@ -18,7 +18,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   const completed=new Map(saved?.completed)
   let seq=0,io=Promise.resolve(),last,command,signal,confirmed=false
   async function check(){
-   if(disposed||(await ctx.workspaceFiles.scopeOf(sid))?.workspaceRoot!==root)
+   if(disposed||await drawingRoot(ctx,sid)!==root)
     throw Error('工作区不可用')
   }
   async function call(action,data){
@@ -30,9 +30,9 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     if(!ctx.sessions.get(sid))throw Error('会话不可用')
     await check()
    }
-   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline)
-   if(action==='load')return readDrawing(ctx,sid,data.path,fileBaseline)
-   if(action==='list')return listDrawings(ctx,sid)
+   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline,root)
+   if(action==='load')return readDrawing(ctx,sid,data.path,fileBaseline,root)
+   if(action==='list')return listDrawings(ctx,sid,undefined,root)
    throw Error('未知文件操作')
   }
   const model=createDrawingModel(sid,{language:()=>language,savedState:saved?.state,backend:{
@@ -255,7 +255,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  }
  async function get(sid,language){
   if(disposed||typeof sid!=='string'||!sid)throw Error('会话不可用')
-  const root=(await ctx.workspaceFiles.scopeOf(sid))?.workspaceRoot
+  const root=await drawingRoot(ctx,sid)
   if(!root||disposed)throw Error('工作区不可用')
   if(!works.has(sid))works.set(sid,create(sid,root,language))
   const work=works.get(sid)

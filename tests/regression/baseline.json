@@ -2,6 +2,11 @@
   "schema": 1,
   "package": "dsh-drawing-together",
   "cases": {
+    "alpha.test.mjs": [
+      "alpha invalid, ambiguous and exec-host bindings never reach local files or create a work",
+      "alpha local binding supports native drawing, archival, list, switching and recovery",
+      "alpha root change during save blocks write and preserves the original work"
+    ],
     "audit.test.mjs": [
       "Chromium 实际解码整图、局部预览与对话导出的 PNG"
     ],
@@ -9,6 +14,7 @@
       "new standard agents are registered after publication",
       "preset changes add and remove the standard drawing program per agent",
       "ptc agents do not receive a second program entry",
+      "runtime reinjection restores one standard entry and ignores stale async registration",
       "standard gets a drawing-only drawing_run_code registry",
       "standard registration follows the optional preset registry lifecycle",
       "stopping a standard drawing program leaves other sessions and the caller signal live"
@@ -252,19 +258,20 @@
     ]
   },
   "testSources": {
+    "alpha.test.mjs": "54b960460cd5e9ecf1a6d6f86c0cf3917c93bf0ea5509f9a76487abcf430225a",
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
-    "code-execution.test.mjs": "4f0c3731d4beada9857c4ddc7b9db71f4b5253a279aaf82eed9914677c07bbd2",
+    "code-execution.test.mjs": "eb5be188d6673f274ef5168923a75ced8390b3f768c6ae6ab7f3805f1c2b9c82",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
-    "history.test.mjs": "cf45a43db6d905d460525a976b37eb6568f5b01d829e107e96ae5e83b97f5cd4",
-    "migration.test.mjs": "77b3a6163976233b86cb933dc69186aa12015742f9f783dca61ba98becd2fd2d",
-    "model.test.mjs": "a01cd4e3367a3dcaa8f87e2fa16c67f37290e5177c30a5304776b6c599541657",
+    "history.test.mjs": "53d0d0e1df7990086bb3a1f6546c2be76c11eb1a532904cd9cdd0b7ee7c45b63",
+    "migration.test.mjs": "8d90f92e8660d69a7ed38919e33386b7ea1c8336b4c5d0657cbfd79e21642845",
+    "model.test.mjs": "dd81befb02091694e6c9de9aad0b226b6dac6140811cb30a3cbe172ef138ad42",
     "observe.test.mjs": "3500476d087ebfaa7758072bcf6257e7396dafd5f3103bc3a469031eb6d02b65",
     "phase3-turn.test.mjs": "3b61006541baf8672b4221292d7d2aa20e80b3f0ffcd03f38849dee76eb77a11",
     "phase4-host.test.mjs": "0c5abab297f262e855cb5119ef8a11f218b15273ea248a4e6625be14132441cd",
-    "policy.test.mjs": "4d6fc4519c0add6d8c0ac352ab65e29954f489034800f88586422e7aa122677c",
+    "policy.test.mjs": "d9468d8386a6db75dac068575a5cfa64fbe8c533e297ee9b9be52b426e79b686",
     "primitives.test.mjs": "f685cdc3f587c2dd71d79bda4d60af9995ce92b5e8de01e4615143e56f890ea1",
     "product-regression.test.mjs": "20af3ae393b7e16c87d867eaf2c3589a54e020525f693b229f6135f86e38051c",
-    "recovery.test.mjs": "290fdf95bb5a4951dc45d90b9f99f039ee2777f2aa18f3b8ff70f24dae858088",
+    "recovery.test.mjs": "8027314234b43a76ac59c85e165d6ea3dab715af2c077b46ab276649bf1a973a",
     "regression.test.mjs": "1ffab177f94033eb336fa3916fa7f9ca37185f9be7fe366096974e38e2a58a13",
     "state-turn.test.mjs": "ed9a3b6ac8fc1dcc62336ea5d7401161f60079b61a082331f896a8ceb0795c2c",
     "state.test.mjs": "5e07b029524b33ebd75543dad71647a8ca9505647477e0a812deea7747158089",
@@ -272,7 +279,7 @@
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
     "tests/product/sidebar.mjs": "f7b2430db8b24362e51b29ca04d8c4cdf6425ca9f7f3e4dd74e0256e4f60f278",
     "tests/regression/checks.py": "cb5e4b7abee51d5dd7eff5bb049aa08b415dce95101c8951f021337c981f1118",
-    "tests/regression/client.mjs": "fa81e3956bb8b1129034f614b07e9d74b22d350042f6e96abaad42d69933b370",
+    "tests/regression/client.mjs": "96fa5779495386448093708e9c2c942191bcdce69dd59429fca22aadbd0c3393",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "4ba4d4040a1ea4de03d13deedb55aae7fbf755fb94202f47974e26dd2a01d675",
     "text-box.test.mjs": "2564bab829f9ce112b47e07b1b3dc9b6106d4c4c7f5a4d7b3c2298404c0b1af4",

@@ -27,7 +27,7 @@ npm run regression
 | 工具自检 | 独立运行基线比较的反例和 `tests/test_regressions.py`。后者只验证场景执行器，不代表运行了真实宿主。 |
 
 快速复现新增业务用例可运行 `node --test product-regression.test.mjs`。单独运行前先执行 `npm ci --ignore-scripts`。
-CI 的 push 到 main 和 PR 使用相同的完整命令，失败返回非零退出码。控制台列出差异，GitHub 作业摘要显示数量。完整本地结果在 `.regression/report.json`，包含实际执行的步骤、环境、用例、差异、包摘要或失败原因。此文件不进 Git，每次运行覆盖。
+CI 的 push 到 main、alpha 和 PR 使用相同的完整命令，失败返回非零退出码。控制台列出差异，GitHub 作业摘要显示数量。完整本地结果在 `.regression/report.json`，包含实际执行的步骤、环境、用例、差异、包摘要或失败原因。此文件不进 Git，每次运行覆盖。
 
 ### 比较与变更
 
@@ -52,7 +52,7 @@ CI 的 push 到 main 和 PR 使用相同的完整命令，失败返回非零退�
 
 可控时序场景会在指定请求边界暂停或插入用户操作。测试工具只控制发生时机，不替换模型输出、工具结果或产品逻辑。
 
-在独立终端将 `DSH_HOME` 指向空的临时目录。用 `dsh plugin --profile web add "<本次打包的 .tgz 绝对路径>"` 安装，在临时工作区运行 `dsh web`。核对实际加载的版本及 `package.json` 声明的最低 DSH 版本对 PTC 运行时和画布工具注册的支持。
+在独立终端将 `DSH_HOME` 指向空的临时目录。用 `dsh plugin --profile web add "<本次打包的 .tgz 绝对路径>"` 安装，在临时工作区运行 `dsh web`。核对实际加载的版本及 `package.json` 声明的 DSH 精确版本 `0.4.0-alpha.2`对 PTC 运行时和画布工具注册的支持。
 
 ## 自动化回归
 

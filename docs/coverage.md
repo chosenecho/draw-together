@@ -2,6 +2,10 @@
 
 按 [PRD](PRD.md)、[界面规范](ui-design.md) 和 [验收编号](testing.md) 查找断言。下表省略已有文件的 `.test.mjs` 后缀，DT 编号对应 [product-regression.test.mjs](../product-regression.test.mjs)。按[测试规范](testing.md#环境与运行)准备依赖后，在仓库根目录用 Node.js 24 执行 `node --test product-regression.test.mjs`，也可按名称前缀筛选。打包、入口和构建检查见测试规范。
 
+## DSH 0.4.0-alpha.2
+
+[工作区回归](../alpha.test.mjs)用宿主接口替身验证单个本地根目录下的新建、绘画、保存、列出、切换、恢复，以及远程、空根、多根、非法路径、错误会话和写前换根时的拒绝行为。[代码入口回归](../code-execution.test.mjs)核对标准模式专用注册、PTC 模式不重复注册、运行时重挂载、scoped-repl 请求透传与取消隔离。解包测试执行客户端工厂，检查 `remote:drawingWorks` 注入及卸载。实际求值和宿主联调另验。
+
 ## 旧包升级
 
 [迁移回归](../migration.test.mjs)读取正式版 `dsh-drawing@0.4.4` 用合成画布写出的存储记录和 SVG，验证重开、撤销、重做与再次载入。打包检查还核对包名、版本、锁文件、Cordis 注册和原存储域。测试使用隔离数据，未操作用户配置。
