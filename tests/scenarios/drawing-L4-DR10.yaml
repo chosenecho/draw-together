@@ -19,6 +19,6 @@ steps:
   - say: 重做一步，恢复刚才撤销的第一笔。
     expect: {exact_capture: first}
   - do:
-      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {click: {role: button, name: 重做 Ctrl, exact: false}}
       - {wait: 500}
     expect: {exact_capture: both}

@@ -6,9 +6,9 @@ const token=()=>crypto.randomUUID()
 
 const filename=path=>path.split(/[\\/]/).pop()
 const maxRecent=12, maxThumbnail=24*1024
-function defaultName(){
+function defaultName(language){
   const now=new Date(), pad=n=>String(n).padStart(2,'0')
-  return '我的画作-'+now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate())+'-'+token().slice(0,6)+'.svg'
+  return (language.startsWith('zh')?'我的画作-':'Drawing-')+now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate())+'-'+token().slice(0,6)+'.svg'
 }
 
 // A partial preview would misrepresent the saved drawing. Omit it for large works.
@@ -53,11 +53,15 @@ function checkFields(values,type,creating){
   if(creating)allowed.push('type')
   for(const key of Object.keys(values))if(!allowed.includes(key))throw Error('不支持属性 '+key)
 }
-function patch(o,{id,groupId,...changes}){return {...o,...changes}}
+function patch(o,{id,groupId,...changes}){
+  const next={...o,...changes}
+  if(o.wraps&&(next.text!==o.text||next.fontSize!==o.fontSize))next.wraps=[]
+  return next
+}
 
 // Timers and wall clock are injectable so tests can advance autosave explicitly.
 export function createDrawingModel(sid,{
-  backend, savedState,
+  backend, savedState,language=()=>'zh',
   schedule=(fn,ms)=>setTimeout(fn,ms),
   cancel=id=>clearTimeout(id),
   clock=()=>Date.now(),
@@ -70,7 +74,7 @@ export function createDrawingModel(sid,{
   let lockOwner=null
   const turns=new Map()
   const historyOwners=new WeakMap()
-  let s={path:'',generation,displayName:defaultName(),fileVersion:'',revision:0,visible:false,dirty:false,saveConflict:false,tool:'pen',size:6,aiWriteLock:false,
+  let s={path:'',generation,displayName:defaultName(language()),fileVersion:'',revision:0,visible:false,dirty:false,saveConflict:false,tool:'pen',size:6,aiWriteLock:false,
     status:'',zoom:1,color:'#2463eb',recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
   const listeners=new Set()
   function set(values){s={...s,...values,canUndo:cursor>0,canRedo:cursor+1<history.length};listeners.forEach(f=>f())}
@@ -85,7 +89,7 @@ export function createDrawingModel(sid,{
     restored=!!saved.dirty
     set({path,generation,displayName:filename(path)||saved.displayName||s.displayName,fileVersion:saved.fileVersion??'',
       dirty:restored,saveConflict:!!saved.saveConflict,revision:doc.version,recent:recentWorks(saved.recent),
-      status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
+      recovered:restored,saveError:'',status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
   }
   function dump(){
     const {path,displayName,fileVersion,dirty,saveConflict,recent}=s
@@ -207,26 +211,27 @@ export function createDrawingModel(sid,{
       if(locked()||!active()||generation!==requestGeneration||requestPath!==s.path)throw Error('作品或视图已切换，保存已取消')
       if(expectedRevision!==undefined&&s.revision!==expectedRevision)throw Error('画布已变化，保存已取消')
       const snapshot=doc, version=path===s.path?s.fileVersion:''
-      set({busy:true,status:'正在保存…'})
+      set(copy?{busy:true}:{busy:true,status:'正在保存…'})
       try{
         const out=await call('save',{path,document:snapshot,version,turnId:ownedTurn?.id})
         if(copy||ownedTurn&&requestPath&&path!==requestPath){
           generation=token()
           if(ownedTurn)ownedTurn.generation=generation
         }
-        set({generation,path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,saveConflict:false,
+        set({generation,path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,saveConflict:false,saveError:'',
           status:snapshot===doc?'已保存到工作区':'有新修改未保存'})
-        if(manual)restored=false
+        if(manual){restored=false;set({recovered:false})}
         remember(path,snapshot)
         await view().catch(()=>{})
         autosave()
         return out
       }catch(e){
+        if(copy){autosave();throw e}
         if(['SAVE_CONFLICT','VERSION_CONFLICT','FILE_VERSION_CONFLICT','VERSION_MISMATCH'].includes(e?.code)||
           /版本冲突|文件版本已变化|文件已存在|version.*(?:conflict|change|mismatch)|(?:conflict|change|mismatch).*version|file.*exists/i.test(e?.message||'')){
           e.code='SAVE_CONFLICT'
-          set({dirty:true,saveConflict:true,status:'保存冲突'})
-        }else set({status:(manual?'保存失败：':'自动保存失败：')+e.message})
+          set({dirty:true,saveConflict:true,status:'保存冲突',saveError:''})
+        }else set({saveError:e.message,status:(manual?'保存失败：':'自动保存失败：')+e.message})
         throw e
       }
       finally{set({busy:false})}
@@ -240,7 +245,7 @@ export function createDrawingModel(sid,{
     lockOwner=null
     if(owner)owner.generation=generation
     handWaiters.forEach(resolve=>resolve()); handWaiters.clear()
-    set({path,generation,viewCommand:null,input:path,displayName:filename(path)||defaultName(),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
+    set({path,generation,recovered:false,saveError:'',viewCommand:null,input:path,displayName:filename(path)||defaultName(language()),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
       preview:null,erasePreview:null,changedIds:[],aiStatus:'',aiNotice:'',aiWriteLock:false,status:path?'已打开工作区作品':'已新建画布'})
     if(path)remember(path,doc)
   }

@@ -24,7 +24,7 @@ AI 会根据画面和你的描述判断笔迹的用途。想留下某条参考�
 
 ## 安装与升级
 
-支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。画布预览需要 Chrome、Edge 或 Chromium。
+当前源码支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`，需要 Node.js 24 或更高版本。画布预览需要 Chrome、Edge 或 Chromium。
 
 在桌面端的插件页中，通过[一起试试插件索引](https://chosenecho.github.io/dsh-plugin-index/index.json)找到「一起画画」。安装或升级后完整重启 Harness。
 
@@ -32,21 +32,31 @@ AI 会根据画面和你的描述判断笔迹的用途。想留下某条参考�
 
     dsh plugin --profile web add github:ChosenEcho/draw-together
 
-升级前请保存画布并备份当前配置。插件包名为 `dsh-drawing`。如需从 Web 环境卸载，运行 `dsh plugin --profile web remove dsh-drawing`。已保存到工作区的 SVG 文件会保留。
+**旧版升级**　包名从 `dsh-drawing` 改为 `dsh-drawing-together`。先保存画布。保留原工作区的绘图文件和本地绘画数据。从 0.5.0 起，请备份当前 Harness 配置，先停用并移除旧包，再在同一环境安装新包，按原启用状态恢复并完整重启。不要同时启用两包。若安装失败，移除新包并从备份恢复旧版。
 
 从 0.4.0 之前的版本升级时，旧版内部草稿和撤销记录不会迁移。请先保存作品，升级后可以重新打开 SVG。多窗口中断时，可通过「找回草稿」逐份核对未确认的输入。
 
 ## 开发文档
 
-[产品需求](docs/PRD.md) · [架构设计](docs/architecture.md) · [界面交互](docs/ui-design.md) · [测试与验收](docs/testing.md) · [撤销、重做和手绘标记验收记录](docs/acceptance-history-markers.md)
+[文档导航与历史清单](docs/README.md) · [开发约定](AGENTS.md)
+
+日常运行受影响的 L0–L2 用例。提交、合并和正式发布前在本仓运行 `npm run regression`。参见[依赖与基线对比](docs/testing.md)和[需求覆盖清单](docs/coverage.md)。
+
+[产品需求](docs/PRD.md) · [架构设计](docs/architecture.md) · [界面交互](docs/ui-design.md) · [测试与验收](docs/testing.md)
 
 ## 开发与复验
 
-在插件仓库运行 `npm test`。修改客户端后执行 `npm ci` 和 `npm run build`，同步提交 `bundle.js`。手动复验时，画一个圆，要求 AI 原地改成西瓜，再手绘一笔、逐步撤销并重开，检查各部分是否同步以及原稿能否恢复。
+单跑 Node 用例时，先执行 `npm ci --ignore-scripts`，再运行 `npm test`。修改构建输入后执行 `npm run build`，同步更新受影响的 `bundle.js`、`service.mjs` 和 `observe.js`。
 
-第二阶段宿主场景覆盖 `standard` 的 `drawing_run_code`、`ptc` 的原生 `run_code`、按 ID 局部修改、无关对象保留和非法批次的原子失败。工程回归和真实模型验收按[本仓测试规范](docs/testing.md)分别执行和记录。
+如选做真实模型复验，画一个圆，要求 AI 原地改成西瓜，再手绘一笔、逐步撤销并重开，检查各部分是否同步以及原稿能否恢复。
 
-第三阶段的精确交错由 `state-turn.test.mjs` 和 `phase3-turn.test.mjs` 用可控请求复现；隔离宿主场景覆盖真实 DSH 轮次下的两种代码预设和隐藏后的后续提交。顺序 L3 无法可靠产生部分异步注入时序；真实模型 DR-03 和 DR-04 的受控结果见验收记录，未覆盖的 L3 场景保持 `UNVERIFIED`。
+### 0.3.5 阶段回顾
+
+以下为当时的测试安排和结果。当前覆盖见[产品回归覆盖](docs/coverage.md)。
+
+第二阶段宿主场景覆盖 `standard` 的 `drawing_run_code`、`ptc` 的原生 `run_code`、按 ID 局部修改、无关对象保留和非法批次的原子失败。工程回归只要求 L0–L2，可选宿主和模型检查见[本仓测试规范](docs/testing.md)。
+
+第三阶段的精确交错由 `state-turn.test.mjs` 和 `phase3-turn.test.mjs` 用可控请求复现；隔离宿主场景覆盖真实 DSH 轮次下的两种代码预设和隐藏后的后续提交。顺序 L3 无法可靠产生部分异步注入时序；真实模型 DR-03 和 DR-04 的受控结果见[第五阶段验收记录](docs/acceptance-phase5.md)，未覆盖的 L3 场景保持 `UNVERIFIED`。
 
 第四阶段由 `state.test.mjs`、`ui-controls.test.mjs`、`wheel.test.mjs` 和 `phase4-host.test.mjs` 覆盖保存冲突、草稿恢复、工具属性、快捷键、指针锚定缩放、作品搜索、最近作品和 AI 新建。`drawing-P04-workspace`、`drawing-P04-interactions`、`drawing-P04-save-conflict` 和 `drawing-P04-export` 在隔离宿主中验证自动保存后重开、视图保持、快捷键与滚轮缩放、冲突另存和 SVG/PNG 导出；导出内容与尺寸另由本仓回归核对。
 

@@ -51,19 +51,19 @@ steps:
       ui:
         - {role: img, name: 绘画画布}
   - do:
-      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {click: {role: button, name: 撤销 Ctrl, exact: false}}
     expect:
       canvas:
         - {objects: 2, types: {path: 1, circle: 1}}
   - do:
-      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {click: {role: button, name: 撤销 Ctrl, exact: false}}
     expect:
       exact_capture: hand
       canvas:
         - {objects: 1, types: {path: 1}}
   - do:
-      - {click: {role: button, name: 重做（Redo）, exact: false}}
-      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {click: {role: button, name: 重做 Ctrl, exact: false}}
+      - {click: {role: button, name: 重做 Ctrl, exact: false}}
     expect:
       captures_unchanged: [hand]
       canvas:

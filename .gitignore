@@ -2,3 +2,4 @@ node_modules/
 *.log
 /testkit-results*/
 __pycache__/
+/.regression/

@@ -41,24 +41,24 @@ test('artboard plain wheel pans the canvas and the native listener prevents page
 test('Ctrl/meta wheel zooms the artboard without changing pan position', () => {
   const ui = artboard()
   const view0 = ui.canvas().props.style.transform
-  assert.equal(textOf(ui.percent()), '56%', 'initial scale fits the 1200x800 canvas into the 700x500 viewport')
+  assert.equal(textOf(ui.percent()), '52%', 'initial scale fits the 1200x800 canvas into the 700x500 viewport')
 
   let prevented = 0
   ui.wheel()({ctrlKey: true, metaKey: false, deltaX: 0, deltaY: -100, preventDefault() { prevented++ }})
   ui.rerender()
   assert.equal(prevented, 0)
-  assert.equal(textOf(ui.percent()), '62%', 'Ctrl+wheel up zooms in by 10%')
+  assert.equal(textOf(ui.percent()), '57%', 'Ctrl+wheel up zooms in by 10%')
   assert.equal(ui.canvas().props.style.transform, view0, 'zooming keeps the pan offset')
 
   ui.wheel()({ctrlKey: false, metaKey: true, deltaX: 0, deltaY: 100})
   ui.rerender()
-  assert.equal(textOf(ui.percent()), '56%', 'Cmd/meta+wheel down zooms back out')
+  assert.equal(textOf(ui.percent()), '52%', 'Cmd/meta+wheel down zooms back out')
 
   // Two zoom gestures before React commits must both apply to the latest view state.
   ui.wheel()({ctrlKey: true, deltaY: -100})
   ui.wheel()({ctrlKey: true, deltaY: -100})
   ui.rerender()
-  assert.equal(textOf(ui.percent()), '68%', 'batched zoom gestures compound instead of using a stale scale')
+  assert.equal(textOf(ui.percent()), '63%', 'batched zoom gestures compound instead of using a stale scale')
 })
 
 test('Ctrl wheel keeps the pointed artwork position fixed while zooming', () => {
@@ -67,7 +67,7 @@ test('Ctrl wheel keeps the pointed artwork position fixed while zooming', () => 
   const before = ui.canvas().props.style.transform
   const beforeScale=ui.canvas().props.width/1200
   const [,beforeX,beforeY]=before.match(/^translate\(([-+\d.e]+)px,([-+\d.e]+)px\)$/).map(Number)
-  const world=(scale,x,y)=>[(100-(700-1200*scale)/2-x)/scale,(100-(500-800*scale)/2-y)/scale]
+  const world=(scale,x,y)=>[(100-(700-1200*scale)/2-x)/scale,(100-(440-800*scale)/2-y)/scale]
   const pointedBefore=world(beforeScale,beforeX,beforeY)
   ui.wheel()(pointer)
   ui.rerender()
@@ -82,7 +82,7 @@ test('Ctrl wheel keeps the pointed artwork position fixed while zooming', () => 
 
 test('zoom buttons clamp to 5%..800% and unmount removes the wheel listener', () => {
   const ui = artboard()
-  const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick()
+  const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick({currentTarget:{focus(){}}})
   for (let i = 0; i < 30; i++) click('放大')
   ui.rerender()
   assert.equal(textOf(ui.percent()), '800%', 'zoom in stops at 800%')
@@ -94,14 +94,16 @@ test('zoom buttons clamp to 5%..800% and unmount removes the wheel listener', ()
   ui.wheel()({ctrlKey: false, deltaX: 25, deltaY: 40})
   ui.rerender()
   assert.equal(ui.canvas().props.style.transform, 'translate(-25px,-40px)')
-  click('恢复 100%')
+  click('缩放比例')
+  ui.rerender()
+  click('100%')
   ui.rerender()
   assert.equal(textOf(ui.percent()), '100%')
   assert.equal(ui.canvas().props.style.transform, 'translate(0px,0px)')
   assert.equal(ui.canvas().props.width, 1200)
-  click('适应窗口')
+  click('适应画布')
   ui.rerender()
-  assert.equal(textOf(ui.percent()), '56%', 'fit-to-window restores the computed fit scale')
+  assert.equal(textOf(ui.percent()), '52%', 'fit-to-window restores the computed fit scale')
   assert.equal(ui.canvas().props.style.transform, 'translate(0px,0px)')
 
   const listener = ui.workspace.listeners.find(l => l.type === 'wheel')
@@ -112,8 +114,10 @@ test('zoom buttons clamp to 5%..800% and unmount removes the wheel listener', ()
 
 test('first autosave keeps the current view while opening another document resets it', () => {
   const ui = artboard()
-  const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick()
-  click('恢复 100%')
+  const click = name => buttons(ui.getTree()).find(b => labelOf(b) === name).props.onClick({currentTarget:{focus(){}}})
+  click('缩放比例')
+  ui.rerender()
+  click('100%')
   ui.rerender()
   assert.equal(textOf(ui.percent()), '100%')
 
@@ -125,6 +129,6 @@ test('first autosave keeps the current view while opening another document reset
   ui.s.generation = 'another-document'
   ui.rerender()
   ui.rerender()
-  assert.equal(textOf(ui.percent()), '56%', 'opening or creating a document restores the fit view')
+  assert.equal(textOf(ui.percent()), '52%', 'opening or creating a document restores the fit view')
   assert.equal(ui.canvas().props.style.transform, 'translate(0px,0px)')
 })

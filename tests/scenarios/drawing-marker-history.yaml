@@ -36,7 +36,7 @@ steps:
         drawings/fence.svg: {contains: ['#805338'], absent: ['#2463eb']}
   - do:
       - {capture_canvas: fence}
-      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {click: {role: button, name: 撤销 Ctrl, exact: false}}
       - {wait: 400}
     expect: {exact_capture: line}
   - do:

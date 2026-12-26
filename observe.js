@@ -26,6 +26,21 @@ var Observe = (() => {
     png: () => png
   });
 
+  // text-box.mjs
+  var font = "system-ui, Microsoft YaHei, sans-serif";
+  var segmenter = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+  function rows(o) {
+    const lines = [];
+    let start = 0;
+    for (const end of [...o.wraps ?? [], o.text.length]) {
+      for (const [i, text] of o.text.slice(start, end).split("\n").entries()) {
+        lines.push({ text, hard: i > 0, x: o.x, y: o.y + lines.length * (o.fontSize ?? 28) * 1.3 });
+      }
+      start = end;
+    }
+    return lines;
+  }
+
   // model.mjs
   var TYPES = /* @__PURE__ */ new Set(["circle", "rect", "line", "path", "text"]);
   var LIMIT = 1e4;
@@ -94,6 +109,9 @@ var Observe = (() => {
       }
       if (o.type === "path" && !validPath(o.d)) throw Error("\u81EA\u7531\u7EBF\u6761\u65E0\u6548");
       if (o.type === "text" && (typeof o.text !== "string" || o.text.length > 1e4 || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(o.text))) throw Error("\u6587\u5B57\u5BF9\u8C61\u65E0\u6548");
+      if (o.type === "text" && o.wraps !== void 0) {
+        if (!Array.isArray(o.wraps) || !o.width || !o.height || !o.fontSize || o.wraps.length > o.text.length || o.wraps.some((n, i) => !Number.isInteger(n) || n < 1 || n >= o.text.length || n <= (o.wraps[i - 1] ?? 0) || /[\udc00-\udfff]/.test(o.text[n]))) throw Error("\u6587\u5B57\u6392\u7248\u65E0\u6548");
+      }
     }
     return doc;
   }
@@ -110,6 +128,10 @@ var Observe = (() => {
       if (o.type === "rect") return '<rect id="' + esc(o.id) + '" x="' + o.x + '" y="' + o.y + '" width="' + o.width + '" height="' + o.height + '" rx="' + (o.rx ?? 0) + '" ' + a + "/>";
       if (o.type === "line") return '<line id="' + esc(o.id) + '" x1="' + o.x + '" y1="' + o.y + '" x2="' + o.x2 + '" y2="' + o.y2 + '" ' + a + "/>";
       if (o.type === "path") return '<path id="' + esc(o.id) + '" d="' + esc(o.d) + '" ' + a + "/>";
+      if (o.wraps) {
+        const spans = rows(o).map((r) => '<tspan x="' + r.x + '" y="' + r.y + '" data-hard="' + Number(r.hard) + '">' + esc(r.text) + "</tspan>").join("");
+        return '<text id="' + esc(o.id) + '" x="' + o.x + '" y="' + o.y + '" data-width="' + o.width + '" data-height="' + o.height + '" font-size="' + o.fontSize + '" font-family="' + font + '" font-weight="500" xml:space="preserve" font-kerning="none" ' + a + ">" + spans + "</text>";
+      }
       return '<text id="' + esc(o.id) + '" x="' + o.x + '" y="' + o.y + '" font-size="' + (o.fontSize ?? 28) + '" font-family="sans-serif" ' + a + ">" + esc(o.text) + "</text>";
     }).join("") + "</svg>";
   }

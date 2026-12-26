@@ -1,7 +1,7 @@
-import {createDocument} from './model.mjs'
+import {createDocument,toSVG} from './model.mjs'
 import {exportDrawing} from './ui.mjs'
 
-export function replica(sid,ready,show,close,release){
+export function replica(sid,ready,show,close,release,language=()=>'zh'){
  const clientId=crypto.randomUUID(),listeners=new Set()
  let doc=createDocument(),s={displayName:'我的画作.svg',path:'',tool:'pen',size:6,color:'#2463eb',recent:[],changedIds:[],revision:0,status:'正在连接画布…'}
  let sequence=-1,epoch,hand,heartbeat,tail=Promise.resolve(),stream,refs=0,serial=0,lastCommand
@@ -43,8 +43,12 @@ export function replica(sid,ready,show,close,release){
   const ticket=++refresh
   const rows=await transaction('readonly',store=>store.getAll(IDBKeyRange.bound([scope],[scope,[]])))
   if(ticket!==refresh)return
+  function thumbnail(doc){
+   if(doc.objects.length>120)return ''
+   try{const svg=toSVG(doc);return svg.length<=24576?svg:''}catch{return ''}
+  }
   const drafts=rows.filter(r=>r.id!==hand&&!acknowledged.has(r.id)).map(r=>({
-   id:r.id,name:r.path||r.displayName,count:r.document.objects.length,revision:r.revision
+   id:r.id,thumbnail:thumbnail(r.document),name:r.path||r.displayName,count:r.document.objects.length,revision:r.revision
   }))
   set({drafts})
  }
@@ -76,7 +80,7 @@ export function replica(sid,ready,show,close,release){
    .then(()=>{if(first||s.drafts?.length)return discover()}).catch(fail)
   else if(first)void discover().catch(fail)
   const switched=s.generation!==frame.state.generation
-  set({...frame.state,turnId:frame.turnId,...(switched?{preview:null,erasePreview:null,viewCommand:null}:{}),...(first?{error:''}:{})})
+  set({...frame.state,turnId:frame.turnId,...(switched?{preview:null,erasePreview:null,viewCommand:null,saveUnknown:false,error:''}:{}),...(first?{error:''}:{})})
   const cmd=frame.cmd
   if(cmd&&cmd.id!==lastCommand&&cmd.generation===s.generation&&refs){
    lastCommand=cmd.id
@@ -85,7 +89,7 @@ export function replica(sid,ready,show,close,release){
  }
  async function call(action,data={}){
   const ctx=await ready
-  const r=await ctx.remote.drawingWorks.request(JSON.stringify({sid,clientId,action,...data}))
+  const r=await ctx.remote.drawingWorks.request(JSON.stringify({sid,clientId,language:language(),action,...data}))
   if(!r.ok)throw Error('绘画连接失败')
   const value=JSON.parse(r.value??r.data??r.result)
   if(value.error)throw Error(value.error)
@@ -119,7 +123,7 @@ export function replica(sid,ready,show,close,release){
    ;(async()=>{
     const ctx=await ready
     if(ticket!==serial)return
-    const subscription=stream=ctx.remote.$stream({name:'drawing-'+clientId,open:signal=>ctx.remote.drawingWorks.watch(JSON.stringify({sid,clientId}),signal),ended:()=>Error('绘画连接中断')})
+    const subscription=stream=ctx.remote.$stream({name:'drawing-'+clientId,open:signal=>ctx.remote.drawingWorks.watch(JSON.stringify({sid,clientId,language:language()}),signal),ended:()=>Error('绘画连接中断')})
     let initial=true
     for await(const frame of subscription){
      if(ticket!==serial)break
@@ -144,7 +148,7 @@ export function replica(sid,ready,show,close,release){
  function view(closed=false){return call('visibility',{closed,visible:!!s.visible&&!!api.isVisible?.()})}
  function enqueue(action,data){
   const result=tail.then(()=>call(action,data))
-  tail=result.catch(fail)
+  tail=result.catch(action==='copy'||action==='open'?()=>{}:fail)
   return result
  }
  // Chain only acknowledged local history moves. Never adopt an unrelated
@@ -186,7 +190,12 @@ export function replica(sid,ready,show,close,release){
    const written=stash(id,objects)
    tail=tail.then(()=>written)
   }
-  return enqueue(action,data).then(frame=>{accept(frame);return true},e=>{
+  return enqueue(action,data).then(frame=>{
+   accept(frame)
+   if(action==='save'||action==='copy')set({saveUnknown:false,error:''})
+   return true
+  },e=>{
+   if(action==='save'&&s.generation===data.generation&&!s.saveConflict&&!/保存失败/.test(s.status))set({saveUnknown:true})
    if(['commit','update'].includes(action)){channel?.postMessage(scope);void discover().catch(fail)}
    throw e
   })
@@ -199,6 +208,10 @@ export function replica(sid,ready,show,close,release){
   heartbeat=setInterval(()=>void enqueue('begin',data),5000)
   return true
  }
+ function clearPreview(){
+  if(hand){const id=hand;void transaction('readwrite',store=>store.delete([scope,id])).catch(fail)}
+ }
+ function abandon(){clearPreview();endHand()}
  function endHand(){
   if(!hand)return
   clearInterval(heartbeat)
@@ -207,11 +220,18 @@ export function replica(sid,ready,show,close,release){
  }
  async function change(action,path){
   const {generation,revision,dirty}=s
-  if(dirty&&!await api.confirmDiscard('放弃未保存的修改？'))return false
-  return submit(action,{path,confirmed:dirty,generation,revision})
+  if(dirty){
+   const choice=await api.confirmDiscard('放弃未保存的修改？',true)
+   if(!choice)return false
+   if(choice==='save'){
+    if(generation!==s.generation||revision!==s.revision)throw Error('画布已更新，请核对后重试')
+    await api.save()
+   }
+  }
+  return submit(action,{path,language:language(),confirmed:dirty,generation,revision})
  }
- const api={restore,get s(){return s},get doc(){return doc},set,sub:f=>{listeners.add(f);return()=>{listeners.delete(f);retire()}},call,connect,
-  view,visibility:(visible,closed=false)=>{set({visible});void view(closed).catch(fail)},beginHand,endHand,
+ const api={restore,discover,get s(){return s},get doc(){return doc},set,sub:f=>{listeners.add(f);return()=>{listeners.delete(f);retire()}},call,connect,
+  view,visibility:(visible,closed=false)=>{set({visible});void view(closed).catch(fail)},beginHand,endHand,abandon,clearPreview,previewText:objects=>hand&&stash(hand,objects),
   commit:(next,source)=>submit('commit',{objects:next.objects,source}),
   editText:(target,text,revision)=>submit('update',{target,changes:{text},revision}),
   updateObject:(target,changes,revision)=>submit('update',{target,changes,revision}),

@@ -18,7 +18,7 @@ function fixture(){
 for(const choice of [true,false])test('D-D 持锁可以选择保留或放弃 '+choice,async()=>{
   const ui=renderSidebar({dirty:true,aiWriteLock:true,aiStatus:'busy'})
   const result=ui.m.confirmDiscard('switch')
-  const b=button(ui.rerender(),choice?'放弃修改':'保留修改')
+  const b=button(ui.rerender(),choice?'丢弃修改':'取消')
   assert.equal(b.props.disabled,false)
   b.props.onClick()
   assert.equal(await result,choice)
@@ -32,21 +32,21 @@ test('D-D 点击停止中止待确认打开，保留原稿，拒绝迟到写入'
   const pending=run({action:'open',path:'other.svg'})
   await new Promise(resolve=>setImmediate(resolve))
   const tree=ui.rerender()
-  assert.ok(button(tree,'保留修改'))
+  assert.ok(button(tree,'取消'))
   button(tree,'停止').props.onClick()
   assert.equal(m.s.aiWriteLock,false)
   assert.equal(calls.at(-1).turnId,7)
   assert.equal(calls.at(-1).action,'stop')
   Object.assign(ui.s,m.s)
   ui.rerender()
-  assert.ok(!button(ui.rerender(),'保留修改'))
+  assert.ok(!button(ui.rerender(),'取消'))
   assert.ok((await pending).error)
   assert.equal(m.doc,original)
   assert.equal((await run(draw)).code,'TURN_STOPPED')
   assert.ok(!calls.some(x=>x.action==='load'))
 })
 test('持锁期间显示 AI 正在绘画和保存状态',()=>{
-  const ui=renderSidebar({aiStatus:'done',aiWriteLock:true,status:'未保存'})
+  const ui=renderSidebar({aiStatus:'done',aiWriteLock:true,dirty:true,status:'未保存'})
   const text=textOf(footerOf(ui.tree))
   assert.match(text,/AI 正在绘画/)
   assert.match(text,/未保存/)
@@ -155,15 +155,16 @@ test('作品标签提供完整工作区路径',async()=>{
 test('编辑已有文字时可同步修改文字颜色',async()=>{
   const {m}=fixture()
   m.commit({...m.doc,objects:[{id:'label',type:'text',text:'初稿',x:10,y:20,stroke:'none',fill:'#222222',strokeWidth:0}]})
-  const ui=renderSidebar({...m.s,tool:'text'},{doc:m.doc,model:{editText:m.editText,updateObject:m.updateObject}})
-  findAll(ui.tree,n=>n.type==='text'&&n.props['data-id']==='label')[0].props.onDoubleClick({stopPropagation(){}})
-  const form=()=>findAll(ui.rerender(),n=>n.type==='form')[0]
-  const color=findAll(form(),n=>n.props.type==='color')[0]
+  const ui=renderSidebar({...m.s,visible:true,tool:'text'},{doc:m.doc,model:{commit:m.commit}})
+  const main=findAll(ui.tree,n=>n.type==='main')[0].props
+  const event={button:0,clientX:10,clientY:20,currentTarget:ui.fakes.find(x=>x.className==='dd-workspace'),target:{closest:()=>({dataset:{id:'label'}})}}
+  main.onPointerDown(event);main.onPointerUp(event)
+  button(ui.rerender(),'文字颜色').props.onClick({currentTarget:{}})
+  const color=findAll(ui.rerender(),n=>n.props.type==='color')[0]
   assert.ok(color)
   color.props.onChange({target:{value:'#123456'}})
-  const next=form()
-  findAll(next,n=>n.type==='input'&&n.props['aria-label']==='编辑文字')[0].props.ref.current.value='二稿'
-  await next.props.onSubmit({preventDefault(){}})
+  findAll(ui.rerender(),n=>n.type==='textarea')[0].props.onChange({target:{value:'二稿'}})
+  button(ui.rerender(),'完成').props.onClick()
   assert.equal(m.doc.objects[0].text,'二稿')
   assert.equal(m.doc.objects[0].fill,'#123456')
   m.undo()
@@ -187,7 +188,7 @@ test('同轮打开未保存作品的保留与放弃结果',async()=>{
     m.confirmDiscard=ui.m.confirmDiscard
     const pending=run({action:'open',path:'other.svg'})
     await new Promise(resolve=>setImmediate(resolve))
-    const choice=button(ui.rerender(),discard?'放弃修改':'保留修改')
+    const choice=button(ui.rerender(),discard?'丢弃修改':'取消')
     assert.equal(choice.props.disabled,false)
     choice.props.onClick()
     const result=await pending
@@ -204,10 +205,10 @@ test('双击文字前的单击不留下额外笔迹，输入期间计入手动�
   const ui=renderSidebar({tool:'pen'},{doc:{width:1200,height:800,objects:[label]},model:{commit:d=>commits.push(d)}})
   const main=findAll(ui.tree,n=>n.type==='main')[0].props
   const target=findAll(ui.tree,n=>n.type==='text'&&n.props['data-id']==='a')[0]
-  const event={clientX:350,clientY:250,button:0,pointerId:1,currentTarget:ui.fakes.find(x=>x.className==='dd-workspace'),target:{closest:()=>target}}
+  const event={clientX:350,clientY:250,button:0,pointerId:1,currentTarget:ui.fakes.find(x=>x.className==='dd-workspace'),target:{closest:()=>({dataset:{id:target.props['data-id']}})}}
   main.onPointerDown(event);main.onPointerUp(event)
   assert.equal(commits.length,0)
-  target.props.onDoubleClick({stopPropagation(){}})
+  main.onPointerDown(event);main.onPointerUp(event)
   ui.rerender()
   assert.equal(ui.lifecycle.filter(x=>x.beginHand).length-ui.lifecycle.filter(x=>x.endHand).length,1)
   ui.unmount()
@@ -221,9 +222,9 @@ test('持锁确认框内有可操作的停止入口',()=>{
 })
 test('低缩放空画布仍有空白提示，开始绘制后隐藏',()=>{
   const ui=renderSidebar({}, {doc:{width:10000,height:10000,objects:[]}})
-  assert.match(textOf(ui.tree),/直接在这里画/)
+  assert.match(textOf(ui.tree),/在这里画/)
   ui.s.preview={id:'p',type:'path',d:'M0 0L10 20'}
-  assert.doesNotMatch(textOf(ui.rerender()),/直接在这里画/)
+  assert.doesNotMatch(textOf(ui.rerender()),/在这里画/)
 })
 test('AI 提交非法路径不会写入半个批次',async()=>{
   const {m,run}=fixture()
@@ -282,16 +283,18 @@ test('只有 AI 显式保存带上轮次，普通保存保持独立',async()=>{
 })
 test('同一作品的保存失败和 AI 错误都可见',()=>{
   const ui=renderSidebar({status:'保存失败：磁盘已满',aiStatus:'error',aiNotice:'操作失败：目标不存在'})
-  const status=textOf(footerOf(ui.tree))
+  const status=textOf(ui.tree)
   assert.match(status,/磁盘已满/)
   assert.match(status,/目标不存在/)
 })
 test('近期使用的颜色在同一作品关闭重开后保留',()=>{
   const first=renderSidebar()
-  findAll(first.tree,n=>n.props.type==='color')[0].props.onChange({target:{value:'#abc123'}})
+  button(first.tree,'工具属性').props.onClick({currentTarget:{}})
+  findAll(first.rerender(),n=>n.props.type==='color')[0].props.onChange({target:{value:'#abc123'}})
   first.unmount()
   const again=renderSidebar(first.s)
-  assert.ok(button(again.tree,'颜色 #abc123'))
+  button(again.tree,'工具属性').props.onClick({currentTarget:{}})
+  assert.ok(button(again.rerender(),'颜色 #abc123'))
 })
 
 test('首个迟到写入不能通过新快照重试，下一轮仍可编辑',async()=>{

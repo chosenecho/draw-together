@@ -31,7 +31,7 @@ steps:
       - {capture_canvas: before_open}
     expect:
       ui:
-        - {text: 已保存到工作区, exact: false}
+        - {text: 已保存, exact: false}
   - say: 记录已保存作品的位置。
     script:
       - {tool: drawing_canvas, args: {action: read}}

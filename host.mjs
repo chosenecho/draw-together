@@ -7,7 +7,8 @@ const error=(code,message)=>Object.assign(Error(message),{code})
 export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  const works=new Map()
  let disposed=false
- function create(sid,root){
+ function create(sid,root,language='zh'){
+  if(typeof language!=='string')language='zh'
   const epoch=crypto.randomUUID(),row=table.get(sid)
   const saved=row&&JSON.parse(row.data)
   const fileBaseline={}
@@ -34,7 +35,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    if(action==='list')return listDrawings(ctx,sid)
    throw Error('未知文件操作')
   }
-  const model=createDrawingModel(sid,{savedState:saved?.state,backend:{
+  const model=createDrawingModel(sid,{language:()=>language,savedState:saved?.state,backend:{
    call,observe:(doc,args)=>renderer.render(doc,args,signal),
    async export(doc,name,format){
     const data=format==='svg'?Buffer.from(toSVG(doc)):Buffer.from((await renderer.render(doc,{action:'export'},signal)).preview,'base64')
@@ -186,6 +187,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     case 'open':case 'new':
      if(model.s.dirty&&!a.confirmed)throw Error('未确认放弃修改')
      if(hands.size||model.s.busy)throw Error('请等待当前操作结束')
+     if(typeof a.language==='string')language=a.language
      confirmed=true
      try{
       if(!await (action==='new'?model.newDocument():model.open(a.path)))throw Error('切换已取消')
@@ -251,11 +253,11 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   }
   return {root,model,visible,request:handle,watch,execute,finish,dispose,record,completed,idle}
  }
- async function get(sid){
+ async function get(sid,language){
   if(disposed||typeof sid!=='string'||!sid)throw Error('会话不可用')
   const root=(await ctx.workspaceFiles.scopeOf(sid))?.workspaceRoot
   if(!root||disposed)throw Error('工作区不可用')
-  if(!works.has(sid))works.set(sid,create(sid,root))
+  if(!works.has(sid))works.set(sid,create(sid,root,language))
   const work=works.get(sid)
   if(work.root!==root)throw Error('工作区已切换')
   return work
@@ -270,8 +272,8 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  const timer=setInterval(sweep,15000)
  timer.unref()
  return {get,sweep,peek:sid=>works.get(sid),
-  async request(a){return (await get(a.sid)).request(a)},
-  async *watch(a,abort){yield* (await get(a.sid)).watch(a.clientId,abort)},
+  async request(a){return (await get(a.sid,a.language)).request(a)},
+  async *watch(a,abort){yield* (await get(a.sid,a.language)).watch(a.clientId,abort)},
   async dispose(){disposed=true;clearInterval(timer);await Promise.all([renderer.dispose(),...[...works.values()].map(w=>w.dispose())]);works.clear()}
  }
 }

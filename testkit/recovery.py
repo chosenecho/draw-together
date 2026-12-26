@@ -66,7 +66,7 @@ def run():
             stroke(page)
             page.wait_for_timeout(1700)
             print(page.locator('.dsh-drawing').inner_text(),flush=True)
-            page.get_by_text('保存冲突，本地修改仍在').first.wait_for()
+            page.get_by_text('已在别处修改，另存为可保留两份作品').first.wait_for()
             record('conflict')
             assert len(report['conflict'])==2
             sockets=[]
@@ -92,15 +92,15 @@ def run():
                 host.start()
                 page.goto(host.url,wait_until='domcontentloaded')
                 page.locator('.dd-workspace').first.wait_for(timeout=35000)
-                page.get_by_text('已恢复本地草稿，请核对后手动保存',exact=False).first.wait_for(timeout=20000)
+                page.get_by_text('已恢复草稿，请核对后保存',exact=False).first.wait_for(timeout=20000)
                 record(stage)
 
             restart('restored-conflict')
             assert report['restored-conflict']==report['conflict']
-            page.get_by_text('保存冲突，本地修改仍在').first.wait_for()
+            page.get_by_text('已在别处修改，另存为可保留两份作品').first.wait_for()
             assert file.read_bytes()==external
             page.get_by_role('button',name='另存为',exact=True).first.click()
-            page.get_by_role('textbox',name='另存为').fill('drawings/copy.svg')
+            page.get_by_role('textbox',name='另存为').fill('copy.svg')
             page.get_by_role('dialog',name='另存为').get_by_role('button',name='保存',exact=True).click()
             copy=host.work/'drawings/copy.svg'
             page.wait_for_timeout(1500)
@@ -175,7 +175,7 @@ def run():
             assert len(report['second-recovery'])==6 and page.evaluate(pending)==0
             assert report['first-recovery'][-1]['d']!=report['second-recovery'][-1]['d']
             page.get_by_role('button',name='保存作品',exact=True).click()
-            page.get_by_text('保存冲突，本地修改仍在').first.wait_for()
+            page.get_by_text('已在别处修改，另存为可保留两份作品').first.wait_for()
             assert file.read_bytes()==external and (host.work/'drawings/saved.svg').read_bytes()==saved
             assert report['peer']==report['reconnect']
             assert len(sockets)>initial

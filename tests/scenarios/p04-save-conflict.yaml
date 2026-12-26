@@ -37,18 +37,18 @@ steps:
       - {wait: 1200}
     expect:
       ui:
-        - {text: 保存冲突，本地修改仍在}
+        - {text: p04-conflict.svg 已在别处修改，另存为可保留两份作品}
       files:
         drawings/p04-conflict.svg:
           contains: ['id="external"']
   - do:
       - {click: {role: button, name: 另存为}}
-      - {fill: {role: textbox, name: 另存为, value: drawings/p04-conflict-copy.svg}}
+      - {fill: {role: textbox, name: 另存为, value: p04-conflict-copy.svg}}
       - {click: {role: button, name: 保存, within: {role: dialog, name: 另存为}}}
     expect:
       unchanged: [drawings/p04-conflict.svg]
       ui:
-        - {role: status, name: 已保存到工作区}
+        - {role: status, name: 已保存}
       files:
         drawings/p04-conflict-copy.svg:
           exists: true

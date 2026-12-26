@@ -41,10 +41,10 @@ steps:
       review_visual: 太阳在左上，飞鸟在右上箭头尖端，绿色山体沿原轮廓，短线和指示标记都已消失。
   - do:
       - {capture_canvas: landscape}
-      - {click: {role: button, name: 撤销（Undo）, exact: false}}
+      - {click: {role: button, name: 撤销 Ctrl, exact: false}}
       - {wait: 500}
     expect: {exact_capture: guides}
   - do:
-      - {click: {role: button, name: 重做（Redo）, exact: false}}
+      - {click: {role: button, name: 重做 Ctrl, exact: false}}
       - {wait: 500}
     expect: {exact_capture: landscape}

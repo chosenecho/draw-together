@@ -1,11 +1,13 @@
 {
   "icon": "./icons/icon.png",
-  "name": "dsh-drawing",
+  "name": "dsh-drawing-together",
   "description": "Sketch where you want something and let AI draw it. Keep editing on the same canvas, with undo and redo.",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "type": "module",
   "private": false,
   "scripts": {
+    "regression": "python -X utf8 -B tests/regression/run.py",
+    "baseline:update": "python -X utf8 -B tests/regression/run.py --update",
     "build": "esbuild client.js --bundle --minify --outfile=bundle.js && esbuild service.ts --target=node20 --format=esm --outfile=service.mjs && esbuild observe.mjs --bundle --global-name=Observe --outfile=observe.js",
     "test": "node --test *.test.mjs",
     "check": "node testkit/check_plugin.mjs .",
@@ -28,6 +30,7 @@
       "platform": "web",
       "immediately": true,
       "inject": [
+        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-api-remote-access"
@@ -52,6 +55,8 @@
     "code-execution.mjs",
     "files.mjs",
     "model.mjs",
+    "text-box.mjs",
+    "drawing-locale.mjs",
     "observe.mjs",
     "state.mjs",
     "ui.mjs",

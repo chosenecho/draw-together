@@ -9,6 +9,8 @@ test('绘画工具、文件菜单和另存为使用宿主组件，颜色和粗�
     buttons(ui.getTree()).find(b => labelOf(b) === label).props.onClick({currentTarget:{focus(){}}})
     ui.rerender()
   }
+  click('工具属性')
+  for (const type of ['range','color'])assert.equal(findAll(ui.getTree(),n=>n.type==='input'&&n.props.type===type).length,1)
   click('更多操作')
   click('另存为')
   assert.deepEqual([...new Set(seen.map(x => x.name))].sort(), ['Button','Input','Menu','Modal','Tooltip'])
@@ -19,7 +21,6 @@ test('绘画工具、文件菜单和另存为使用宿主组件，颜色和粗�
   assert.ok(has('Modal','title','另存为'))
   assert.ok(has('Input','defaultValue','test 副本'))
   for (const type of ['range','color']) {
-    assert.equal(findAll(ui.getTree(), n => n.type === 'input' && n.props.type === type).length, 1)
     assert.equal(has('Input','type',type), false)
   }
   ui.unmount()
@@ -56,7 +57,7 @@ test('客户端从宿主加载组件并注入绘画面板', async t => {
   assert.ok(requested.has('@deepseek-ai/dsh-client-ui-primitives/client'))
   const tree = slots['sidebar.right.pane.tab']({sessionId:'primitive-loader'})
   assert.ok(findAll(tree, n => n.type === primitives.Button && labelOf(n) === '画笔').length)
-  assert.equal(findAll(tree, n => n.type === primitives.Menu).length, 2)
+  assert.equal(findAll(tree, n => n.type === primitives.Menu).length, 3)
 })
 
 test('形状菜单选择后关闭，另存为通过宿主关闭回调恢复焦点', () => {

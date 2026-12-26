@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0] - 2026-12-26
+
+### Changed
+
+- The package is now `dsh-drawing-together`. Save your work and back up your Harness configuration. Disable and remove `dsh-drawing` before installing the new package in the same profile. Restart Harness and reopen the workspace. Do not enable both packages together.
+- The drawing panel now uses a compact toolbar and localized controls. Existing workspaces, the drawing storage domain and local draft keys are retained.
+
+### Added
+
+- Place, move and resize editable text boxes. Undo edits and reopen saved SVG drawings.
+- Regression checks for package identity, installation contents and recovery of drawings saved by 0.4.4.
+
 ## [0.4.4] - 2026-12-26
 
 ### Changed

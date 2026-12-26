@@ -1,0 +1,93 @@
+{
+  "saved": {
+    "root": "workspace",
+    "state": {
+      "document": {
+        "width": 1200,
+        "height": 800,
+        "objects": [
+          {
+            "id": "blue",
+            "type": "circle",
+            "x": 89,
+            "y": 57,
+            "r": 16,
+            "stroke": "none",
+            "strokeWidth": 0,
+            "fill": "#152755",
+            "origin": "user",
+            "editedBy": "user",
+            "order": 1
+          }
+        ],
+        "version": 2
+      },
+      "path": "",
+      "displayName": "我的画作-20261226-7f1236.svg",
+      "fileVersion": "",
+      "dirty": true,
+      "saveConflict": false,
+      "recent": [],
+      "generation": "708bd3e2-1357-4e7a-a131-e2cde31b686c",
+      "frames": [
+        {
+          "width": 1200,
+          "height": 800,
+          "objects": [],
+          "version": 0
+        },
+        {
+          "width": 1200,
+          "height": 800,
+          "objects": [
+            0
+          ],
+          "version": 0
+        },
+        {
+          "width": 1200,
+          "height": 800,
+          "objects": [
+            1
+          ],
+          "version": 1
+        }
+      ],
+      "shapes": [
+        {
+          "id": "blue",
+          "type": "circle",
+          "x": 44,
+          "y": 57,
+          "r": 16,
+          "stroke": "none",
+          "strokeWidth": 0,
+          "fill": "#152755",
+          "origin": "user",
+          "editedBy": "user",
+          "order": 1
+        },
+        {
+          "id": "blue",
+          "type": "circle",
+          "x": 89,
+          "y": 57,
+          "r": 16,
+          "stroke": "none",
+          "strokeWidth": 0,
+          "fill": "#152755",
+          "origin": "user",
+          "editedBy": "user",
+          "order": 1
+        }
+      ],
+      "cursor": 2
+    },
+    "receipts": [
+      "18b22a56-ac99-4270-90d4-eef4ed9684f6",
+      "e979706e-ca11-44e5-bdfb-3c3c69c27cdf"
+    ],
+    "completed": []
+  },
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1200 800\" width=\"1200\" height=\"800\"><circle id=\"blue\" cx=\"89\" cy=\"57\" r=\"16\" transform=\"translate(0 0)\" fill=\"#152755\" stroke=\"none\" stroke-width=\"0\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+}

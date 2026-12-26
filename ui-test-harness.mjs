@@ -226,7 +226,7 @@ export function textOf(node) {
 export const labelOf = node => node.props['aria-label'] ?? node.props.title ?? textOf(node)
 export const buttons = node => findAll(node, n => n.type === 'button')
 
-export const viewButtons = ['缩小', '恢复 100%', '放大', '适应窗口']
+export const viewButtons = ['缩小', '缩放比例', '放大', '适应画布']
 
 export function footerOf(tree) {
   const found = findAll(tree, n => n.type === 'footer')

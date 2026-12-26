@@ -23,8 +23,8 @@ test('selection and rename UI are removed while file selection remains available
 
 test('editing tools remain available when no AI write lock is active', () => {
   const {tree} = renderSidebar({aiStatus:'', aiWriteLock:false, canUndo:true, canRedo:true})
-  for (const name of ['撤销','重做','画笔','橡皮擦','形状','文字','平移','保存作品','更多操作']) {
-    const control = buttons(tree).find(b => labelOf(b) === name || labelOf(b)?.startsWith(name+'（'))
+  for (const name of ['撤销','重做','画笔','橡皮擦','形状','文本框','平移','保存作品','更多操作']) {
+    const control = buttons(tree).find(b => labelOf(b) === name || labelOf(b)?.startsWith(name+' '))
     assert.ok(control, 'toolbar button exists: ' + name)
     assert.equal(control.props.disabled, false, name + ' is enabled')
   }
@@ -32,11 +32,11 @@ test('editing tools remain available when no AI write lock is active', () => {
 
 test('AI observation keeps hand tools enabled, while the write lock disables edits', () => {
   const observing = renderSidebar({aiStatus:'busy', aiWriteLock:false})
-  for (const name of ['画笔','橡皮擦','形状','文字','平移']) {
+  for (const name of ['画笔','橡皮擦','形状','文本框','平移']) {
     assert.equal(buttons(observing.tree).find(b => labelOf(b) === name)?.props.disabled, false, name + ' remains enabled')
   }
   const locked = renderSidebar({aiStatus:'busy', aiWriteLock:true})
-  for (const name of ['画笔','橡皮擦','形状','文字']) {
+  for (const name of ['画笔','橡皮擦','形状','文本框']) {
     assert.equal(buttons(locked.tree).find(b => labelOf(b) === name)?.props.disabled, true, name + ' is disabled')
   }
   assert.equal(buttons(locked.tree).find(b => labelOf(b) === '平移')?.props.disabled, false, 'toolbar pan remains available')
@@ -47,17 +47,21 @@ test('property controls follow the active tool', () => {
   for (const [tool, color, size] of [
     ['pen', true, true], ['erase', false, true], ['rect', true, true], ['text', true, false], ['pan', false, false],
   ]) {
-    const {tree} = renderSidebar({tool})
+    const ui=renderSidebar({tool})
+    const trigger=buttons(ui.tree).find(b=>labelOf(b)==='工具属性')
+    assert.equal(!!trigger,color||size)
+    trigger?.props.onClick({currentTarget:{}})
+    const tree=ui.rerender()
     const properties = findAll(tree, n => n.props?.className === 'dd-properties')
     assert.equal(properties.length, color || size ? 1 : 0, tool + ' property bar visibility')
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props['aria-label'] === '颜色').length, color ? 1 : 0)
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props['aria-label'] === '笔画粗细').length, size ? 1 : 0)
+    assert.equal(findAll(tree, n => n.type === 'input' && n.props['aria-label'] === '自定义颜色').length, color ? 1 : 0)
+    assert.equal(findAll(tree, n => n.type === 'input' && n.props['aria-label'] === '粗细').length, size ? 1 : 0)
   }
 })
 
 test('save conflict preserves a local-change notice and offers Save As', () => {
   const ui = renderSidebar({saveConflict: true, displayName: '草稿.svg'})
-  assert.match(textOf(ui.tree), /保存冲突，本地修改仍在/)
+  assert.match(textOf(ui.tree), /草稿.svg 已在别处修改/)
   const notice = findAll(ui.tree, n => n.props?.className === 'dd-notice')[0]
   const saveAs = buttons(notice).find(b => labelOf(b) === '另存为')
   assert.ok(saveAs)
@@ -66,30 +70,20 @@ test('save conflict preserves a local-change notice and offers Save As', () => {
   assert.ok(findAll(ui.getTree(), n => n.props?.['aria-label'] === '另存为').length > 0)
 })
 
-test('text tool creates on blank canvas and keeps double click for editing an existing label', () => {
-  const doc={width:1200,height:800,version:1,objects:[{id:'label',type:'text',x:30,y:40,text:'初稿',fontSize:28,stroke:'none',fill:'#222',strokeWidth:0}]}
-  const ui=renderSidebar({tool:'text'},{doc})
-  const workspace=ui.fakes.find(el=>el.className==='dd-workspace')
-  const main=()=>findAll(ui.getTree(),n=>n.type==='main'&&n.props.className==='dd-workspace')[0]
-  const label=findAll(ui.getTree(),n=>n.type==='text'&&n.props['data-id']==='label')[0]
-  main().props.onPointerDown({
-    button:0,clientX:30,clientY:40,pointerId:1,currentTarget:workspace,
-    target:{closest:selector=>selector==='text[data-id]'?label:selector==='[data-canvas]'?{}:null},
-  })
-  assert.equal(findAll(ui.getTree(),n=>n.props?.role==='dialog').length,0)
-
-  label.props.onDoubleClick({stopPropagation(){},currentTarget:workspace})
-  ui.rerender()
-  assert.equal(findAll(ui.getTree(),n=>n.props?.role==='dialog')[0].props['aria-label'],'编辑文字')
-
-  const blank=renderSidebar({tool:'text'})
-  const blankWorkspace=blank.fakes.find(el=>el.className==='dd-workspace')
-  findAll(blank.getTree(),n=>n.type==='main'&&n.props.className==='dd-workspace')[0].props.onPointerDown({
-    button:0,clientX:300,clientY:200,pointerId:1,currentTarget:blankWorkspace,
-    target:{closest:selector=>selector==='[data-canvas]'?{}:null},
-  })
-  blank.rerender()
-  assert.equal(findAll(blank.getTree(),n=>n.props?.role==='dialog')[0].props['aria-label'],'文字')
+test('text tool edits existing labels or creates a box only on pointer up',()=>{
+  for(const existing of [false,true]){
+    const doc={width:1200,height:800,objects:existing?[{id:'label',type:'text',x:30,y:40,text:'初稿',fontSize:28,stroke:'none',fill:'#222',strokeWidth:0}]:[]}
+    const ui=renderSidebar({tool:'text'},{doc})
+    const main=findAll(ui.tree,n=>n.type==='main')[0].props
+    const event={button:0,clientX:30,clientY:40,currentTarget:ui.fakes.find(el=>el.className==='dd-workspace'),target:{closest:()=>({dataset:{id:existing?'label':null}})}}
+    main.onPointerDown(event)
+    assert.equal(findAll(ui.rerender(),n=>n.type==='textarea').length,0)
+    main.onPointerUp(event)
+    const tree=ui.rerender()
+    assert.equal(findAll(tree,n=>n.type==='textarea')[0].props.value,existing?'初稿':'')
+    assert.equal(findAll(tree,n=>n.props.role==='dialog').length,0)
+    assert.equal(findAll(tree,n=>n.props.className==='dd-dock').length,0)
+  }
 })
 
 test('panel shortcuts save and zoom while text inputs keep browser editing keys', () => {
@@ -100,7 +94,7 @@ test('panel shortcuts save and zoom while text inputs keep browser editing keys'
   assert.deepEqual(ui.calls, [{save:true}])
   key({key:'+',code:'Equal'})
   ui.rerender()
-  assert.equal(textOf(findAll(footerOf(ui.getTree()), n => n.type === 'span' && /^\d+%$/.test(textOf(n)))[0]), '68%')
+  assert.equal(textOf(findAll(footerOf(ui.getTree()), n => n.type === 'span' && /^\d+%$/.test(textOf(n)))[0]), '62%')
   key({key:'0',code:'Digit0'})
   ui.rerender()
   assert.equal(textOf(findAll(footerOf(ui.getTree()), n => n.type === 'span' && /^\d+%$/.test(textOf(n)))[0]), '100%')
