@@ -31,6 +31,7 @@ export function sidebar(t, state = {}) {
     cancel(id) { if (timer === id) timer = undefined },
     backend: {
       async call(action, data) {
+        if (action === 'roots') return { roots: ['product'] }
         if (action === 'view' || action === 'stop') return {}
         if (action === 'load') {
           const file = files.get(data.path)

@@ -35,7 +35,7 @@ export function replica(sid,ready,show,close,release,language=()=>'zh'){
  }
  function stash(id,objects){
   const {generation,revision,path,displayName,fileVersion,saveConflict}=s
-  const input={scope,id,sid,format:2,generation,revision,path,displayName,fileVersion,saveConflict,document:{...doc,objects}}
+  const input={scope,id,sid,format:2,sessionRoot:s.sessionRoot,root:s.root,generation,revision,path,displayName,fileVersion,saveConflict,document:{...doc,objects}}
   return transaction('readwrite',store=>store.put(input)).catch(()=>set({storageError:'未能保存本地输入，请保持连接'}))
  }
  function fail(e){set({error:e.message??String(e)})}
@@ -48,7 +48,7 @@ export function replica(sid,ready,show,close,release,language=()=>'zh'){
    try{const svg=toSVG(doc);return svg.length<=24576?svg:''}catch{return ''}
   }
   const drafts=rows.filter(r=>r.id!==hand&&!acknowledged.has(r.id)).map(r=>({
-   id:r.id,thumbnail:thumbnail(r.document),name:r.path||r.displayName,count:r.document.objects.length,revision:r.revision
+   id:r.id,thumbnail:thumbnail(r.document),name:(r.root?r.root+" / ":"")+(r.path||r.displayName),count:r.document.objects.length,revision:r.revision
   }))
   set({drafts})
  }
@@ -218,7 +218,7 @@ export function replica(sid,ready,show,close,release,language=()=>'zh'){
   void enqueue('end',{id:hand})
   hand=null
  }
- async function change(action,path){
+ async function change(action,path,root){
   const {generation,revision,dirty}=s
   if(dirty){
    const choice=await api.confirmDiscard('放弃未保存的修改？',true)
@@ -228,14 +228,14 @@ export function replica(sid,ready,show,close,release,language=()=>'zh'){
     await api.save()
    }
   }
-  return submit(action,{path,language:language(),confirmed:dirty,generation,revision})
+  return submit(action,{path,root,language:language(),confirmed:dirty,generation,revision})
  }
  const api={restore,discover,get s(){return s},get doc(){return doc},set,sub:f=>{listeners.add(f);return()=>{listeners.delete(f);retire()}},call,connect,
   view,visibility:(visible,closed=false)=>{set({visible});void view(closed).catch(fail)},beginHand,endHand,abandon,clearPreview,previewText:objects=>hand&&stash(hand,objects),
   commit:(next,source)=>submit('commit',{objects:next.objects,source}),
   editText:(target,text,revision)=>submit('update',{target,changes:{text},revision}),
   updateObject:(target,changes,revision)=>submit('update',{target,changes,revision}),
-  save:()=>submit('save'),saveAs:path=>submit('copy',{path}),newDocument:()=>change('new'),open:path=>change('open',path),
+  save:()=>submit('save'),saveAs:(path,root)=>submit('copy',{path,root}),newDocument:root=>change('new',undefined,root),open:(path,root)=>change('open',path,root),
   undo:()=>moveHistory('undo'),redo:()=>moveHistory('redo'),
   async stopTurn(){
    try{accept(await call('stop',{generation:s.generation,turnId:s.turnId}))}

@@ -143,7 +143,24 @@ export function createDrawingUI(
 .dsh-drawing footer{color:var(--dsw-alias-label-secondary);opacity:1;flex-wrap:wrap}
 @container(max-width:420px){.dd-empty{font-size:12px}}
 `
-  function Preview({ m, path }) {
+  // Keep the distinguishing part visible even when the full path is clipped.
+  function folderLabel(roots, value) {
+    const parts = dir => dir.split(/[\\/]/).filter(Boolean)
+    const names = parts(value)
+    for (let i = 1; i <= names.length; i++) {
+      const tail = names.slice(-i).join('/')
+      if (!roots.some(dir => dir !== value && parts(dir).slice(-i).join('/') === tail))
+        return tail === value ? value : tail + '  ·  ' + value
+    }
+    return value
+  }
+  function folderPicker(roots, value, onChange, disabled) {
+    if (!(roots?.length > 1)) return null
+    return h('label', null, t('directory'),
+      h('select', { value, disabled, title:value, style: {width:'100%'}, onChange: e => onChange(e.target.value) },
+        ...roots.map(dir => h('option', {key:dir, value:dir, title:dir}, folderLabel(roots, dir)))))
+  }
+  function Preview({ m, path, root }) {
     const ref = useRef(null),
       [src, setSrc] = useState('')
     useEffect(() => {
@@ -152,7 +169,7 @@ export function createDrawingUI(
         ([entry]) => {
           if (!entry.isIntersecting) return
           observer.disconnect()
-          m.call('load', { path })
+          m.call('load', { path, root })
             .then(({ document }) => {
               if (active) setSrc('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(toSVG(document)))
             })
@@ -167,14 +184,15 @@ export function createDrawingUI(
         active = false
         observer.disconnect()
       }
-    }, [m, path])
+    }, [m, path, root])
     return h(
       'span',
       { ref, className: 'dd-thumbnail' },
       src ? h('img', { alt: '', src }) : src === null ? t('noPreview') : '',
     )
   }
-  function Gallery({ m, close, busy, open, error, confirmation }) {
+  function Gallery({ m, close, busy, open: accept, error, confirmation }) {
+    const [folder, setFolder] = useState(m.s.root)
     const [items, setItems] = useState(null),
       [query, setQuery] = useState(''),
       [selected, select] = useState('')
@@ -196,11 +214,13 @@ export function createDrawingUI(
         active = false
       }
     }, [m, refresh])
-    const matches = items?.works.filter((w) => w.path.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+    const dir = items?.roots?.includes(folder) ? folder : items?.roots?.[0]
+    const open = path => accept(path, dir)
+    const matches = items?.works.filter((w) => (!w.root || w.root === dir) && w.path.toLowerCase().includes(query.trim().toLowerCase())) ?? []
     const grid = useRef(),
       search = useRef()
     function navigate(e) {
-      if (e.nativeEvent?.isComposing || busy) return
+      if (e.nativeEvent?.isComposing || busy || e.target?.tagName === 'SELECT') return
       if (e.key === 'Escape' && query) {
         e.preventDefault()
         e.stopPropagation()
@@ -244,6 +264,7 @@ export function createDrawingUI(
         'div',
         { className: 'dd-gallery', onKeyDownCapture: navigate },
         h('h2', null, t('gallery')),
+        folderPicker(items?.roots, dir, value => { setFolder(value); select('') }, busy),
         h(Input, {
           ref: search,
           'data-modal-autofocus': true,
@@ -305,12 +326,12 @@ export function createDrawingUI(
                         }
                       },
                     },
-                    h(Preview, { path, m }),
+                    h(Preview, { path, m, root: dir }),
                     h('span', null, name),
                     h(
                       'small',
                       null,
-                      path === m.s.path ? t('active') : parts.join('/') || t('workspace'),
+                      path === m.s.path && dir === m.s.root ? t('active') : parts.join('/') || t('workspace'),
                       modified != null
                         ? ' · ' +
                             new Date(modified).toLocaleString(locale?.getSnapshot().active ?? 'zh', {
@@ -526,9 +547,15 @@ export function createDrawingUI(
     }
     function ask(kind, value, save) {
       setMenu('')
-      setDialog({ kind, value, save, revision: s.revision, generation: s.generation })
+      const base = { kind, value, save, revision: s.revision, generation: s.generation }
+      setDialog(base)
+      if (kind === 'saveAs') {
+        m.call('roots').then(({roots}) => {
+          setDialog(d => d?.save === save ? {...d, roots, root: roots.includes(s.root) ? s.root : roots[0]} : d)
+        }).catch(() => setDialog(d => d?.save === save ? {...d, error:d.error || 'copyFailed'} : d))
+      }
     }
-    async function confirmDialog(e, path) {
+    async function confirmDialog(e, path, dir) {
       e?.preventDefault()
       if (dialog.busy || m.s.aiWriteLock) return
       const current = dialog,
@@ -546,10 +573,11 @@ export function createDrawingUI(
           (/\.[^.]+$/.test(value) && !value.toLowerCase().endsWith('.svg') && value !== dialog.value))
       )
         return fail('invalid')
+      if (dialog.kind !== 'gallery' && !dialog.root) return fail('copyFailed')
       if (dialog.revision !== m.s.revision || dialog.generation !== m.s.generation) return fail('changed')
       setDialog((d) => ({ ...d, busy: true, error: '' }))
       try {
-        const result = await dialog.save(value)
+        const result = await dialog.save(value, dir ?? dialog.root)
         if (result === false) return fail(null)
         setDialog((d) => (d?.save === current.save ? null : d))
         requestAnimationFrame(() => returnTo.current?.focus?.())
@@ -1138,7 +1166,7 @@ export function createDrawingUI(
         },
         ...items,
       )
-    const saveAs = () => ask('saveAs', t('copy', { name: s.displayName.slice(0, -4) }), (v) => m.saveAs(v))
+    const saveAs = () => ask('saveAs', t('copy', { name: s.displayName.slice(0, -4) }), (v, dir) => m.saveAs(v, dir))
     async function download(format) {
       const active = () => s.generation === m.s.generation && m.s.visible !== false
       try {
@@ -1151,8 +1179,14 @@ export function createDrawingUI(
     const fileMenu = menuRows(
       t('file'),
       'dd-pop',
-      menuAction(t('create'), () => m.newDocument()),
-      menuAction(t('gallery'), () => ask('gallery', '', (v) => m.open(v))),
+      menuAction(t('create'), async () => {
+        const {roots} = await m.call('roots')
+        if (s.generation !== m.s.generation || s.revision !== m.s.revision) throw Error(t('changed'))
+        if (roots.length === 1 && roots[0] === s.root) return m.newDocument(roots[0])
+        setDialog({kind:'create', roots, root:roots.includes(s.root) ? s.root : roots[0],
+          save: (_, dir) => m.newDocument(dir), revision:s.revision, generation:s.generation})
+      }),
+      menuAction(t('gallery'), () => ask('gallery', '', (v, dir) => m.open(v, dir))),
       menuAction(t('saveAs'), saveAs),
       menuAction(t('svg'), () => download('svg')),
       menuAction(t('png'), () => download('png')),
@@ -1162,14 +1196,14 @@ export function createDrawingUI(
         h(
           Button,
           {
-            key: r.path,
+            key: JSON.stringify([r.root,r.path]),
             type: 'button',
             className: 'dd-recent',
             role: 'menuitem',
-            title: r.path,
+            title: r.root ? r.root + ' / ' + r.path : r.path,
             onClick: () => {
               close()
-              run(() => m.open(r.path))
+              run(() => m.open(r.path, r.root))
             },
           },
           r.thumbnail
@@ -1180,7 +1214,7 @@ export function createDrawingUI(
                 height: 38,
               })
             : h('span', { 'aria-hidden': true }, '▧'),
-          h('span', null, r.name || r.path),
+          h('span', null, r.name || r.path, r.root && s.recent.some(other => other.root !== r.root) && h('small', {style:{display:'block'}}, r.root)),
         ),
       ),
       !s.recent?.length && h('p', { className: 'dd-muted' }, t('none')),
@@ -1800,8 +1834,17 @@ export function createDrawingUI(
           close,
           busy: dialog.busy,
           error: dialog.error,
-          open: (path) => confirmDialog(null, path),
+          open: (path, dir) => confirmDialog(null, path, dir),
         }),
+      dialog?.kind === 'create' && !discard &&
+        h(Modal, {open:true, headless:true, title:t('create'), className:'dd-card', onClose:close},
+          h('h2', null, t('create')),
+          folderPicker(dialog.roots, dialog.root, root => setDialog({...dialog,root}), dialog.busy),
+          dialog.roots.length === 1 && h('p', null, dialog.root),
+          (dialog.error || !dialog.root) && h('p', {role:'alert'}, t('openError')),
+          h('div', {className:'dd-dialog-actions'},
+            button(t('cancel'), close, {disabled:dialog.busy}),
+            button(t('create'), () => confirmDialog(null, ''), {disabled:dialog.busy || !dialog.root}))),
       dialog?.kind === 'saveAs' &&
         !discard &&
         h(
@@ -1811,6 +1854,8 @@ export function createDrawingUI(
             'form',
             { onSubmit: confirmDialog },
             h('h2', null, t('saveAs')),
+            folderPicker(dialog.roots, dialog.root, root => setDialog({...dialog,root}), dialog.busy),
+            dialog.roots?.length === 1 && dialog.root !== s.root && h('p', null, t('destination',{root:dialog.root})),
             h(
               'label',
               null,
@@ -1844,7 +1889,7 @@ export function createDrawingUI(
               button(t('cancel'), close, { disabled: dialog.busy }),
               h(
                 Button,
-                { variant: 'primary', type: 'submit', disabled: dialog.busy },
+                { variant: 'primary', type: 'submit', disabled: dialog.busy || !dialog.root },
                 t(dialog.busy ? 'pending' : 'save'),
               ),
             ),

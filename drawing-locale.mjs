@@ -1,4 +1,6 @@
 const messages = {
+  directory: ['作品目录', 'Drawing folder'],
+  destination: ['保存到 {root}', 'Save to {root}'],
   disk: ['磁盘已满，无法写入 {name}', 'Disk full. Cannot write {name}.'],
   missing: ['AI 操作失败，目标不存在', 'AI action failed. The target no longer exists.'],
   title: ['绘画', 'Drawing'],

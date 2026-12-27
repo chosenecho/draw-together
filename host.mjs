@@ -1,6 +1,6 @@
 import {createDrawingModel} from './state.mjs'
 import {createRenderer} from './renderer.mjs'
-import {drawingRoot,readDrawing,writeDrawing,listDrawings} from './files.mjs'
+import {directories,location,drawingRoot,readDrawing,writeDrawing,listDrawings} from './files.mjs'
 import {toSVG} from './model.mjs'
 
 const error=(code,message)=>Object.assign(Error(message),{code})
@@ -11,7 +11,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   if(typeof language!=='string')language='zh'
   const epoch=crypto.randomUUID(),row=table.get(sid)
   const saved=row&&JSON.parse(row.data)
-  const fileBaseline={}
+  const fileBaseline=saved?.baseline??{}
   if(saved&&saved.root!==root)throw Error('工作区已更换，原作品仍保留')
   const listeners=new Set(),hands=new Map(),receipts=new Set(saved?.receipts)
   let durable=[...receipts],writing=0,touched=Date.now(),running=0
@@ -30,13 +30,18 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     if(!ctx.sessions.get(sid))throw Error('会话不可用')
     await check()
    }
-   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline,root)
-   if(action==='load')return readDrawing(ctx,sid,data.path,fileBaseline,root)
+   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline,root,data.root)
+   if(action==='load'){
+    const baseline={}
+    const result=await readDrawing(ctx,sid,data.path,baseline,root,data.root)
+    return {...result,baseline}
+   }
+   if(action==='roots')return {roots:(await directories(ctx,sid,root)).roots}
    if(action==='list')return listDrawings(ctx,sid,undefined,root)
    throw Error('未知文件操作')
   }
-  const model=createDrawingModel(sid,{language:()=>language,savedState:saved?.state,backend:{
-   call,observe:(doc,args)=>renderer.render(doc,args,signal),
+  const model=createDrawingModel(sid,{sessionRoot:root,language:()=>language,savedState:saved?.state,backend:{
+   call,opened:baseline=>Object.assign(fileBaseline,baseline),observe:(doc,args)=>renderer.render(doc,args,signal),
    async export(doc,name,format){
     const data=format==='svg'?Buffer.from(toSVG(doc)):Buffer.from((await renderer.render(doc,{action:'export'},signal)).preview,'base64')
     if(format==='svg'&&data.length>5*1024*1024)throw Error('SVG 文件超过 5 MiB')
@@ -46,12 +51,13 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     return {format,attachment,generated:true,downloadStarted:!!result.downloadStarted}
    }
   }})
+  const locate=args=>location(ctx,sid,root,args,model.s.root,model.s.recent)
   model.confirmDiscard=message=>confirmed||display({action:'confirm',message}).then(r=>!!r.confirmed)
   const active=()=>rounds.get(sid)
   const visible=()=>[...listeners].some(l=>l.visible)
   function frame(){
    const {visible:_,viewCommand,tool,size,color,zoom,...state}=model.s
-   return {epoch,seq,sid,state,doc:model.doc,turnId:active()?.id,receipts:durable}
+   return {epoch,seq,sid,state:{...state,sessionRoot:root},doc:model.doc,turnId:active()?.id,receipts:durable}
   }
   function notify(){
    touched=Date.now()
@@ -59,10 +65,10 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    for(const listener of listeners)listener.wake?.()
   }
   function persist(){
-   const key=JSON.stringify([model.s.generation,model.s.revision,model.s.fileVersion,model.s.dirty,model.s.saveConflict,[...receipts].at(-1),[...completed.keys()].at(-1)])
+   const key=JSON.stringify([model.s.generation,model.s.revision,model.s.root,model.s.path,model.s.fileVersion,model.s.dirty,model.s.saveConflict,[...receipts].at(-1),[...completed.keys()].at(-1)])
    if(last===key)return io
    last=key
-   const data=JSON.stringify({root,state:model.dump(),receipts:[...receipts],completed:[...completed]})
+   const data=JSON.stringify({root,baseline:fileBaseline,state:model.dump(),receipts:[...receipts],completed:[...completed]})
    const ids=[...receipts]
    writing++
    io=io.then(()=>table.put(sid,{data})).then(()=>{
@@ -135,7 +141,11 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     if(command&&command.client===client&&command.id===id&&command.generation===model.s.generation)command.finish(a.result??{})
     return {}
    }
-   if(action==='list'||action==='load')return call(action,a)
+   if(action==='list'||action==='roots')return call(action,a)
+   if(action==='load'){
+    const target=await locate(a)
+    return readDrawing(ctx,sid,target.path,undefined,root,target.root)
+   }
    if(action==='snapshot')return frame()
    if(action==='end'){end(clientId+':'+id);return {}}
    if(receipts.has(id)){
@@ -175,22 +185,31 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     case 'undo':model.undo();break
     case 'redo':model.redo();break
     case 'save':await model.save();break
-    case 'copy':await model.saveAs(a.path);break
+    case 'copy':{
+     const target=await locate(a)
+     if(generation!==model.s.generation||revision!==model.s.revision)throw error('CANVAS_CHANGED','画布已更新')
+     await model.saveAs(target.path,target.root)
+     break
+    }
     case 'restore':{
      if(hands.size||model.s.busy||model.s.dirty||active()?.active)throw Error('请先保存当前修改并等待操作结束')
      const input=a.input
      if(input?.format!==2||input.sid!==sid||typeof input.path!=='string'||typeof input.displayName!=='string')
       throw Error('本地输入无效，原件已保留')
-     model.restoreInput(input)
+     if(input.sessionRoot!==undefined&&input.sessionRoot!==root)throw Error('工作区已切换，原件已保留')
+     model.restoreInput({...input,root:input.sessionRoot===undefined?null:input.root??null})
+     Object.keys(fileBaseline).forEach(key=>delete fileBaseline[key])
      break
     }
     case 'open':case 'new':
+     a=await locate(a)
+     if(generation!==model.s.generation||revision!==model.s.revision)throw error('CANVAS_CHANGED','画布已更新')
      if(model.s.dirty&&!a.confirmed)throw Error('未确认放弃修改')
      if(hands.size||model.s.busy)throw Error('请等待当前操作结束')
      if(typeof a.language==='string')language=a.language
      confirmed=true
      try{
-      if(!await (action==='new'?model.newDocument():model.open(a.path)))throw Error('切换已取消')
+      if(!await (action==='new'?model.newDocument(a.root):model.open(a.path,undefined,a.root)))throw Error('切换已取消')
      }finally{confirmed=false}
      break
     default:throw Error('未知绘画操作')
@@ -207,6 +226,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    const current=()=>!disposed&&round.active&&!round.stopped&&!abort.aborted&&round===active()
    const action=args.action
    const turn=round.snapshot??model.snapshot()
+   if(['new','open','save'].includes(action))args=await locate(args)
    const result=await model.run({args,turn,turnId:round.id},current)
    if(!result.success)return result
    if(!current())return {code:'TURN_STOPPED',error:'绘画已停止'}

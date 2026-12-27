@@ -25,5 +25,5 @@ export function fixture(t,{rows=new Map(),scopeOf,fs,render,saveImage}={}){
  const send=(action,data={})=>host.request({action,sid:'A',clientId:'tab',id:crypto.randomUUID(),...host.peek('A')?.model.snapshot(),...data})
  const draw=()=>run('draw',{objects:[{type:'circle',x:100,y:100,r:12}]})
  start(1)
- return {host,files,agent,tool,start,end,run,send,draw,rows,events}
+ return {ctx,host,files,agent,tool,start,end,run,send,draw,rows,events}
 }

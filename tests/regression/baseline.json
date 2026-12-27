@@ -24,6 +24,14 @@
       "remote methods reject guests before decoding any session or accessing the store",
       "renderer does not inherit host credentials"
     ],
+    "directories.test.mjs": [
+      "alpha directory intersection excludes private grants, ungranted resources and redirected paths",
+      "alpha gallery, new and Save As show a folder selector only for multiple roots",
+      "alpha read-only retains extra-root artwork and draft, removal and changed primary never redirect saves",
+      "alpha revocation between version check and write blocks the original and stale directory prefixes",
+      "alpha tool saves exact paths and keeps equal file names and versions separate through preview and reopen",
+      "alpha unbound browser drafts require explicit Save As and reject foreign session roots"
+    ],
     "history.test.mjs": [
       "a crossed out target and multiple marks are removed together or left intact",
       "a late acknowledgement cannot apply a queued Redo across another client edit",
@@ -262,6 +270,7 @@
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
     "code-execution.test.mjs": "eb5be188d6673f274ef5168923a75ced8390b3f768c6ae6ab7f3805f1c2b9c82",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
+    "directories.test.mjs": "0a6436ff1459bf3d9eea833b76c6f8b59d68e4dfdfdd14bb0264e306b58a81dd",
     "history.test.mjs": "53d0d0e1df7990086bb3a1f6546c2be76c11eb1a532904cd9cdd0b7ee7c45b63",
     "migration.test.mjs": "8d90f92e8660d69a7ed38919e33386b7ea1c8336b4c5d0657cbfd79e21642845",
     "model.test.mjs": "dd81befb02091694e6c9de9aad0b226b6dac6140811cb30a3cbe172ef138ad42",
@@ -277,7 +286,7 @@
     "state.test.mjs": "5e07b029524b33ebd75543dad71647a8ca9505647477e0a812deea7747158089",
     "tests/product/connection.mjs": "4bf2fca9a5c9e8db72cef96518b3eafa29a3d2fa0f5b667852f4a2ceaae2b857",
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
-    "tests/product/sidebar.mjs": "f7b2430db8b24362e51b29ca04d8c4cdf6425ca9f7f3e4dd74e0256e4f60f278",
+    "tests/product/sidebar.mjs": "f34cf03a22a4648dede1d1e17eeb883197db2bd1260a0f145755d8b8bc5bcd4a",
     "tests/regression/checks.py": "cb5e4b7abee51d5dd7eff5bb049aa08b415dce95101c8951f021337c981f1118",
     "tests/regression/client.mjs": "96fa5779495386448093708e9c2c942191bcdce69dd59429fca22aadbd0c3393",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
