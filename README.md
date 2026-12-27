@@ -20,7 +20,9 @@
 
 ## 安装与升级
 
-一起画画 `0.5.0` 适用于 DeepSeek Harness Desktop 和 Web，此分支仅适配 Harness `0.4.0-alpha.2`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
+正式版参考 · [复制安装源地址](https://chosenecho.github.io/try-together-index/) · [让 AI 用命令行安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
+
+一起画画 `0.5.1` 适用于 DeepSeek Harness Desktop 和 Web，此分支仅适配 Harness `0.4.0-alpha.2`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
 本分支保留了原包名和产品版本。请从 `alpha` 工作树执行 `npm ci --ignore-scripts`、`npm run build` 和 `npm pack`，使用本次生成的安装包。已发布的同版本标签和索引包不包含本分支改动。
 
@@ -32,7 +34,7 @@
 
 插件只列出当前工作区中经宿主授权并核实的目录，不申请额外权限。只读时仍可打开作品、编辑和暂存草稿。目录移除或权限失效后，原作品不会转存到其他目录。可恢复原目录与权限后保存，或明确另存为新文件。无法确认目录的旧浏览器草稿恢复后需另存为。
 
-**从旧包 `dsh-drawing` 迁移到 0.5.0** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
+**从旧包 `dsh-drawing` 迁移到 0.5.1** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
 
 <a id="修改撤销和保存"></a>
 
@@ -93,4 +95,4 @@
 
 <a id="一起试试插件矩阵"></a>
 
-[系列插件索引](https://github.com/ChosenEcho/dsh-plugin-index) · [MIT License](LICENSE)
+[系列插件索引](https://github.com/ChosenEcho/try-together-index) · [MIT License](LICENSE)
