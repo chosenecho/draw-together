@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1] - 2026-12-27
+
+### Changed
+
+- The new icon pairs an angled brush with a coral stroke to distinguish Draw Together from the upright pen nib of Write Together.
+- Updated the visual guidelines and the installation links in the README.
+
 ## [0.5.0] - 2026-12-26
 
 ### Changed
