@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {fixture} from './host-fixture.mjs'
 import {createRenderer} from './renderer.mjs'
 import {createDocument,toSVG} from './model.mjs'
+import {readDrawing,writeDrawing,listDrawings} from './files.mjs'
 import {createHost} from './host.mjs'
 
 const circle=i=>({id:'o'+i,type:'circle',x:i%100*10,y:Math.floor(i/100)*7,r:3,stroke:'none',strokeWidth:0,fill:'#152755'})
@@ -27,8 +28,42 @@ test('unconfirmed input fails closed, retries storage and never acknowledges an 
  await assert.rejects(h.send('restore',{input:input.input}),/先保存/)
 })
 
+test('host and SVG operations keep the current workspace binding for the requested session',async t=>{
+ const local={host:{kind:'local'},rootDir:'/work/./drawings/'}
+ const valid={sessionId:'A',roots:[local]}
+ let scope=valid
+ const resolved=[]
+ const ctx={workspaceFiles:{scopeOf:async sid=>{assert.equal(sid,'A');return scope}},
+  fs:{resolve:path=>{resolved.push(path);return path},listDir:async()=>[]}}
+ const host=createHost(ctx,{get(){},put(){}},new Map())
+ t.after(()=>host.dispose())
+ await host.request({sid:'A',action:'list'})
+ const work=host.peek('A')
+ assert.equal(work.root,local.rootDir)
+ assert.deepEqual(resolved,[local.rootDir])
+ resolved.length=0
+ const withRoots=(...roots)=>({sessionId:'A',roots})
+ scope=withRoots(local,local)
+ assert.equal((await host.request({sid:'A',action:'snapshot'})).sid,'A')
+ const invalid=[
+  undefined,{sessionId:'A',workspaceRoot:'/work'},{...valid,sessionId:'B'},
+  withRoots(),withRoots(null),
+  withRoots({...local,host:{kind:'exec-host',id:'remote'}}),
+  ...['','relative','/bad\0root'].map(rootDir=>withRoots({...local,rootDir}))
+ ]
+ for(const candidate of invalid){
+  scope=candidate
+  await assert.rejects(host.request({sid:'A',action:'snapshot'}),/工作区不可用/)
+  await assert.rejects(work.request({action:'list'}),/工作区不可用/)
+  await assert.rejects(listDrawings(ctx,'A'),/工作区不可用/)
+  await assert.rejects(readDrawing(ctx,'A','a.svg'),/请指定工作区内的 \.svg 文件/)
+  await assert.rejects(writeDrawing(ctx,'A','a.svg',createDocument()),/请指定工作区内的 \.svg 文件/)
+ }
+ assert.deepEqual(resolved,[])
+})
+
 test('idle sweep releases historical works and rounds but retains subscriptions and active work',async t=>{
- const rounds=new Map(),ctx={sessions:{get:()=>true},workspaceFiles:{scopeOf:async()=>({workspaceRoot:'workspace'})}}
+ const rounds=new Map(),ctx={sessions:{get:()=>true},workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/workspace'}]})}}
  const host=createHost(ctx,{get(){},put(){}},rounds)
  t.after(()=>host.dispose())
  for(let i=0;i<1000;i++){

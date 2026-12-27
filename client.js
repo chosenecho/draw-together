@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
             let disposed = false
             const mount = Promise.resolve(ctx.remote.$mount(remote)).then((unmount) => {
               if (!disposed)
-                ctx.inject(['remote.drawingWorks'], (inner) => {
+                ctx.inject(['remote:drawingWorks'], (inner) => {
                   resolveRemote(inner)
                 })
               return unmount

@@ -9,7 +9,7 @@ export function fixture(t,{rows=new Map(),render,saveImage}={}){
  let tool
  const ctx={on:(name,f)=>events.set(name,f),effect:f=>f(),systemPrompt:{section(){},context(){}},
   tools:{register:v=>{tool=v}},sessions:{get:id=>['A','B'].includes(id)},
-  workspaceFiles:{scopeOf:async id=>ctx.sessions.get(id)?{workspaceRoot:'workspace'}:undefined},
+  workspaceFiles:{scopeOf:async id=>ctx.sessions.get(id)?{sessionId:id,roots:[{host:{kind:'local'},rootDir:'/workspace'}]}:undefined},
   attachments:{saveImage:saveImage??(async()=>({id:'png'}))},
   fs:{resolve:p=>p,contains:()=>true,stat:async p=>files.get(p),
    writeText:async(p,text)=>{const item={text,type:'file',version:crypto.randomUUID()};files.set(p,item);return item}}}

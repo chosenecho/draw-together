@@ -1,6 +1,6 @@
 import {createDrawingModel} from './state.mjs'
 import {createRenderer} from './renderer.mjs'
-import {readDrawing,writeDrawing,listDrawings} from './files.mjs'
+import {sessionRoot,readDrawing,writeDrawing,listDrawings} from './files.mjs'
 import {toSVG} from './model.mjs'
 
 const error=(code,message)=>Object.assign(Error(message),{code})
@@ -18,7 +18,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   const completed=new Map(saved?.completed)
   let seq=0,io=Promise.resolve(),last,command,signal,confirmed=false
   async function check(){
-   if(disposed||(await ctx.workspaceFiles.scopeOf(sid))?.workspaceRoot!==root)
+   if(disposed||await sessionRoot(ctx,sid)!==root)
     throw Error('工作区不可用')
   }
   async function call(action,data){
@@ -255,7 +255,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  }
  async function get(sid,language){
   if(disposed||typeof sid!=='string'||!sid)throw Error('会话不可用')
-  const root=(await ctx.workspaceFiles.scopeOf(sid))?.workspaceRoot
+  const root=await sessionRoot(ctx,sid)
   if(!root||disposed)throw Error('工作区不可用')
   if(!works.has(sid))works.set(sid,create(sid,root,language))
   const work=works.get(sid)

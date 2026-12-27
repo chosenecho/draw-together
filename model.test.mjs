@@ -152,7 +152,7 @@ function workspace() {
       return { version }
     }
   }
-  const ctx = { fs, workspaceFiles: { scopeOf: async sid => sid === 's' ? { workspaceRoot: '/work' } : null } }
+  const ctx = { fs, workspaceFiles: { scopeOf: async sid => sid === 's' ? { sessionId: sid, roots: [{ host: { kind: 'local' }, rootDir: '/work' }] } : null } }
   return { fs, entries, writes,
     save: (doc, version, name = file) => writeDrawing(ctx, 's', name, doc, version),
     open: (name = file) => readDrawing(ctx, 's', name) }
@@ -397,7 +397,7 @@ test('listDrawings walks workspace SVGs, skips hidden, oversized and unreadable 
    async stat(name){const e=entries.get(name);if(!e)throw Object.assign(new Error('missing'),{code:'FS_NOT_FOUND'});return {type:'file',size:e.bytes.length,version:e.version}},
    async readBytes(name){return entries.get(name).bytes},
    async listDir(target,signal){signal?.throwIfAborted();return dirs.get(target)??[]}},
-  workspaceFiles:{scopeOf:async()=>({workspaceRoot:'/work'})},
+  workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/work'}]})},
  }
  const result=await listDrawings(ctx,'s')
  assert.deepEqual(result.works,[

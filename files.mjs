@@ -1,4 +1,5 @@
 import {fromSVG,toSVG} from './model.mjs'
+import {isAbsolute} from 'node:path'
 import {createHash} from 'node:crypto'
 const maxBytes=5*1024*1024
 const digest=data=>createHash('sha256').update(data).digest('hex')
@@ -12,11 +13,20 @@ async function metadataOnly(ctx,file,path,previous,stat,baseline,signal){
  const bytes=await ctx.fs.readBytes(file,signal,maxBytes)
  return bytes.byteLength===stat.size&&digest(bytes)===baseline.digest
 }
-function target(ctx,scope,path){if(!scope||typeof path!=='string'||/^[\\/]|:/.test(path)||!path.toLowerCase().endsWith('.svg')||path.replaceAll(String.fromCharCode(92),'/').split('/').includes('..')||[...path].some(c=>c.charCodeAt(0)<32))throw Error('请指定工作区内的 .svg 文件');return ctx.fs.resolve(path,{cwd:scope.workspaceRoot})}
+export async function sessionRoot(ctx,sid){
+ if(typeof sid!=='string'||!sid)return
+ const scope=await ctx.workspaceFiles.scopeOf(sid)
+ if(scope?.sessionId!==sid||!Array.isArray(scope.roots))return
+ const [binding]=scope.roots
+ const root=binding?.rootDir
+ if(binding?.host?.kind==='local'&&typeof root==='string'&&!root.includes('\0')&&isAbsolute(root))return root
+}
+
+function target(ctx,cwd,path){if(!cwd||typeof path!=='string'||/^[\\/]|:/.test(path)||!path.toLowerCase().endsWith('.svg')||path.replaceAll(String.fromCharCode(92),'/').split('/').includes('..')||[...path].some(c=>c.charCodeAt(0)<32))throw Error('请指定工作区内的 .svg 文件');return ctx.fs.resolve(path,{cwd})}
 
 async function resolveFile(ctx,sid,path){
- const scope=await ctx.workspaceFiles.scopeOf(sid)
- const file=await target(ctx,scope,path),root=await ctx.fs.resolve(scope.workspaceRoot)
+ const cwd=await sessionRoot(ctx,sid)
+ const file=await target(ctx,cwd,path),root=await ctx.fs.resolve(cwd)
  if(!await ctx.fs.contains(root,file))throw Error('文件必须位于当前工作区')
  return file
 }
@@ -62,9 +72,9 @@ function modified(entry){
  return Number.isFinite(ms)&&Math.abs(ms)<8.64e15?Math.floor(ms):null
 }
 export async function listDrawings(ctx,sid,signal){
- const scope=await ctx.workspaceFiles.scopeOf(sid)
- if(!scope)throw Error('工作区不可用')
- const root=await ctx.fs.resolve(scope.workspaceRoot),folders=[{target:root,prefix:''}]
+ const cwd=await sessionRoot(ctx,sid)
+ if(!cwd)throw Error('工作区不可用')
+ const root=await ctx.fs.resolve(cwd),folders=[{target:root,prefix:''}]
  const works=[],seen=new Set()
  let skipped=0
  for(const {target,prefix} of folders){
