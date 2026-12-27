@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-27
+
+### Changed
+
+- Requires DSH `0.4.0-rc.1` exactly. DSH 0.3 is no longer supported.
+
 ## [0.5.1] - 2026-12-27
 
 ### Changed
