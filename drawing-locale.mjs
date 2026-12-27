@@ -1,6 +1,13 @@
 const messages = {
-  directory: ['作品目录', 'Drawing folder'],
-  destination: ['保存到 {root}', 'Save to {root}'],
+  browseFolder: ['浏览目录', 'Browse folder'],
+  createFolder: ['新画布目录', 'New drawing folder'],
+  copyFolder: ['副本目录', 'Copy destination'],
+  chooseFolder: ['请选择目录', 'Choose a folder'],
+  unavailable: ['目录不可用，请重新选择或在 DSH 中恢复目录。', 'Folder unavailable. Choose another or restore it in DSH.'],
+  sourceMissing: ['原目录不可用。请在 DSH 中恢复目录，或另存到其他目录。', 'Original folder unavailable. Restore it in DSH or save a copy elsewhere.'],
+  unbound: ['草稿未绑定目录，请另存为。', 'This draft has no folder. Use Save as.'],
+  recoveredCopy: ['已恢复草稿，尚未写入原图。', 'Draft recovered. The original has not been updated.'],
+  copyHint: ['副本保存在 drawings/，保存后切换到副本。可省略 .svg。', 'The copy opens after saving in drawings/. The .svg extension is optional.'],
   disk: ['磁盘已满，无法写入 {name}', 'Disk full. Cannot write {name}.'],
   missing: ['AI 操作失败，目标不存在', 'AI action failed. The target no longer exists.'],
   title: ['绘画', 'Drawing'],
@@ -83,7 +90,6 @@ const messages = {
   discard: ['丢弃修改', 'Discard changes'],
   saveContinue: ['保存并继续', 'Save and continue'],
   name: ['作品名称', 'Drawing name'],
-  hint: ['保存到 drawings/，可不填 .svg 扩展名', 'Save in drawings/. The .svg extension is optional.'],
   invalid: ['请输入 SVG 文件名，不含文件夹路径。', 'Enter an SVG file name without a folder path.'],
   exists: ['该名称已存在，请换一个名称。', 'That name is taken. Choose another name.'],
   copyFailed: [

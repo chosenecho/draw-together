@@ -30,7 +30,11 @@
       "alpha read-only retains extra-root artwork and draft, removal and changed primary never redirect saves",
       "alpha revocation between version check and write blocks the original and stale directory prefixes",
       "alpha tool saves exact paths and keeps equal file names and versions separate through preview and reopen",
-      "alpha unbound browser drafts require explicit Save As and reject foreign session roots"
+      "alpha unbound browser drafts require explicit Save As and reject foreign session roots",
+      "gallery browsing keeps the source, clears selection and never opens the other same-name drawing on cancel",
+      "recovered conflict names the original and keeps autosave paused when cancelling a copy",
+      "removed source never redirects gallery, new or copy even with only one remaining folder",
+      "revoked copy destination leaves the typed name intact and requires an explicit new choice"
     ],
     "history.test.mjs": [
       "a crossed out target and multiple marks are removed together or left intact",
@@ -270,7 +274,7 @@
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
     "code-execution.test.mjs": "eb5be188d6673f274ef5168923a75ced8390b3f768c6ae6ab7f3805f1c2b9c82",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
-    "directories.test.mjs": "0a6436ff1459bf3d9eea833b76c6f8b59d68e4dfdfdd14bb0264e306b58a81dd",
+    "directories.test.mjs": "e4c20b10ae244d9526cb789b1b6b151470079141f386c926182d9e488c0ed2a4",
     "history.test.mjs": "53d0d0e1df7990086bb3a1f6546c2be76c11eb1a532904cd9cdd0b7ee7c45b63",
     "migration.test.mjs": "8d90f92e8660d69a7ed38919e33386b7ea1c8336b4c5d0657cbfd79e21642845",
     "model.test.mjs": "dd81befb02091694e6c9de9aad0b226b6dac6140811cb30a3cbe172ef138ad42",
@@ -286,13 +290,13 @@
     "state.test.mjs": "5e07b029524b33ebd75543dad71647a8ca9505647477e0a812deea7747158089",
     "tests/product/connection.mjs": "4bf2fca9a5c9e8db72cef96518b3eafa29a3d2fa0f5b667852f4a2ceaae2b857",
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
-    "tests/product/sidebar.mjs": "f34cf03a22a4648dede1d1e17eeb883197db2bd1260a0f145755d8b8bc5bcd4a",
+    "tests/product/sidebar.mjs": "c074bb4e4c0e93e7bdf77d73c224e46f3447b63081262eafb5efa81e95ea2a49",
     "tests/regression/checks.py": "cb5e4b7abee51d5dd7eff5bb049aa08b415dce95101c8951f021337c981f1118",
     "tests/regression/client.mjs": "96fa5779495386448093708e9c2c942191bcdce69dd59429fca22aadbd0c3393",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "4ba4d4040a1ea4de03d13deedb55aae7fbf755fb94202f47974e26dd2a01d675",
     "text-box.test.mjs": "2564bab829f9ce112b47e07b1b3dc9b6106d4c4c7f5a4d7b3c2298404c0b1af4",
-    "ui-controls.test.mjs": "6c38f8ddcb1c41fe1a396593728a9a2ef2d2f85524798cac36d47cc5693204a1",
+    "ui-controls.test.mjs": "0b74b423a7079ac0f557142d06d26fab68ca0ebb23ff8d8bcf952fa8d0172f13",
     "wheel.test.mjs": "f1f8efd99fb8911eda2ac870be53e4613720d849e228d9e922e4eb9b73a69a68"
   }
 }

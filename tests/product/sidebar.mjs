@@ -27,6 +27,7 @@ export function sidebar(t, state = {}) {
   }
   let timer
   const model = createDrawingModel('product', {
+    sessionRoot: 'product',
     schedule(fn, ms) { return timer = { fn, ms } },
     cancel(id) { if (timer === id) timer = undefined },
     backend: {

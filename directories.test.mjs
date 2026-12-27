@@ -4,7 +4,7 @@ import {mkdir,mkdtemp,realpath,rm,symlink} from 'node:fs/promises'
 import {basename,dirname,join,resolve,sep} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fixture} from './host-fixture.mjs'
-import {renderSidebar,findAll,buttons,labelOf} from './ui-test-harness.mjs'
+import {renderSidebar,findAll,buttons,labelOf,textOf} from './ui-test-harness.mjs'
 import {setImmediate as flush} from 'node:timers/promises'
 
 async function setup(t){
@@ -162,4 +162,119 @@ test('alpha revocation between version check and write blocks the original and s
  await h.send('new',{root:A})
  await assert.rejects(h.send('copy',{root:A,path:'B-extra/stale.svg'}),/目录/)
  assert.equal(writes.length,1)
+})
+
+
+const sketchA = '/workspace/A/初稿', sketchB = '/workspace/B/初稿'
+const sameDrawing = 'drawings/same.svg'
+function drawingPanel(t, roots, state = {}, actions = {}) {
+  const operations = []
+  const ui = renderSidebar({
+    root: sketchB, path: sameDrawing, displayName: 'same.svg', dirty: true,
+    recent: [sketchB, sketchA].map(root => ({root, path:sameDrawing, name:'same.svg'})),
+    ...state,
+  }, {model:{
+    call: async action => {
+      if (action === 'roots') return {roots:[...roots]}
+      assert.equal(action, 'list')
+      return {roots:[...roots], works:roots.map(root => ({root, path:sameDrawing}))}
+    },
+    open: (path, root) => operations.push(['open', root, path]),
+    newDocument: root => operations.push(['new', root]),
+    saveAs: (path, root) => operations.push(['copy', root, path]),
+    ...actions,
+  }})
+  t.after(() => ui.unmount())
+  const all = predicate => findAll(ui.rerender(), predicate)
+  const byClass = name => all(n => n.props.className === name)[0]
+  const tag = type => all(n => n.type === type)[0]
+  const click = name => buttons(ui.rerender()).find(b => labelOf(b) === name).props.onClick({currentTarget:{focus(){}}})
+  const show = async name => {
+    click('更多操作')
+    click(name)
+    ui.rerender()
+    await flush()
+    ui.rerender()
+  }
+  const choose = value => tag('select').props.onChange({target:{value}})
+  return {ui, operations, all, byClass, tag, click, show, choose}
+}
+
+test('gallery browsing keeps the source, clears selection and never opens the other same-name drawing on cancel', async t => {
+  const {ui, operations, all, byClass, tag, click, show, choose} = drawingPanel(t, [sketchA, sketchB])
+  const doc = ui.m.doc
+  await show('打开作品')
+  assert.equal(tag('select').props['aria-label'], '浏览目录')
+  assert.deepEqual(all(n => n.type === 'option').map(textOf), ['A/初稿', 'B/初稿'])
+  assert.match(textOf(byClass('dd-origin')), /B\/初稿 .*same.svg/)
+  const card = () => all(n => n.type === 'button' && n.props.title === sameDrawing)[0]
+  const first = card()
+  first.props.onClick()
+  assert.equal(card().props['aria-pressed'], true)
+  byClass('dd-gallery').props.onKeyDownCapture({key:'ArrowDown', target:{tagName:'SELECT'}, preventDefault:assert.fail})
+  choose(sketchA)
+  assert.match(textOf(byClass('dd-source')), /B\/初稿 .*same.svg/)
+  assert.match(card().props['aria-label'], /^A\/初稿/)
+  assert.notEqual(first.props.key, card().props.key)
+  assert.equal(card().props['aria-pressed'], false)
+  click('取消')
+  assert.equal(tag('select'), undefined)
+  assert.deepEqual(operations, [])
+  assert.equal(ui.m.doc, doc)
+  assert.deepEqual([ui.s.root, ui.s.path, ui.s.dirty], [sketchB, sameDrawing, true])
+  click('更多操作')
+  assert.deepEqual(all(n => n.props.className === 'dd-recent').map(n => textOf(n).includes('B/初稿')), [true,false])
+})
+
+test('recovered conflict names the original and keeps autosave paused when cancelling a copy', async t => {
+  const {operations, byClass, click, choose, tag} = drawingPanel(t, [sketchB, sketchA], {saveConflict:true, recovered:true})
+  assert.match(textOf(byClass('dd-notice')), /B\/初稿 .*same.svg.*已恢复草稿/)
+  click('另存为')
+  await flush()
+  assert.equal(tag('select').props['aria-label'], '副本目录')
+  assert.equal(tag('select').props.value, sketchB)
+  choose(sketchA)
+  assert.match(textOf(byClass('dd-source')), /B\/初稿/)
+  click('取消')
+  assert.equal(textOf(byClass('dd-status')), '自动保存已暂停')
+  assert.match(textOf(byClass('dd-notice')), /B\/初稿/)
+  assert.deepEqual(operations, [])
+})
+
+test('removed source never redirects gallery, new or copy even with only one remaining folder', async t => {
+  for (const name of ['打开作品','新建作品','另存为']) {
+    const {operations, tag, show, choose, byClass} = drawingPanel(t, [sketchA])
+    await show(name)
+    assert.equal(tag('select').props.value, '')
+    assert.match(textOf(byClass('dd-folder')), /目录不可用/)
+    assert.equal(byClass('dd-grid'), undefined)
+    assert.deepEqual(operations, [])
+    choose(sketchA)
+    assert.equal(tag('select').props.value, sketchA)
+    assert.match(textOf(byClass('dd-source')), /B\/初稿/)
+  }
+})
+
+test('revoked copy destination leaves the typed name intact and requires an explicit new choice', async t => {
+  const roots = [sketchA,sketchB], attempts = []
+  const {show, tag, choose, ui} = drawingPanel(t, roots, {}, {
+    saveAs: async (name, root) => {
+      attempts.push([name,root])
+      if (!roots.includes(root)) throw Error('作品目录不可用')
+    },
+  })
+  await show('另存为')
+  choose(sketchA)
+  tag('input').props.ref.current.value = 'copy.svg'
+  roots.shift()
+  const submit = () => tag('form').props.onSubmit({preventDefault(){}})
+  await submit()
+  assert.equal(tag('select').props.value, '')
+  assert.equal(tag('input').props.ref.current.value, 'copy.svg')
+  await submit()
+  assert.deepEqual(attempts, [['copy.svg',sketchA]])
+  assert.equal(ui.s.root, sketchB)
+  choose(sketchB)
+  await submit()
+  assert.deepEqual(attempts, [['copy.svg',sketchA],['copy.svg',sketchB]])
 })

@@ -221,7 +221,7 @@ export function replica(sid,ready,show,close,release,language=()=>'zh'){
  async function change(action,path,root){
   const {generation,revision,dirty}=s
   if(dirty){
-   const choice=await api.confirmDiscard('放弃未保存的修改？',true)
+   const choice=await api.confirmDiscard('放弃未保存的修改？',true,{root,path})
    if(!choice)return false
    if(choice==='save'){
     if(generation!==s.generation||revision!==s.revision)throw Error('画布已更新，请核对后重试')
