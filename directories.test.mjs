@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import {mkdir,mkdtemp,realpath,rm,symlink} from 'node:fs/promises'
 import {basename,dirname,join,resolve,sep} from 'node:path'
 import {tmpdir} from 'node:os'
+import {createDocument,toSVG,fromSVG} from './model.mjs'
 import {fixture} from './host-fixture.mjs'
 import {renderSidebar,findAll,buttons,labelOf,textOf} from './ui-test-harness.mjs'
 import {setImmediate as flush} from 'node:timers/promises'
 
-async function setup(t){
+async function setup(t,extra='B-extra'){
  const temp=await realpath(await mkdtemp(join(tmpdir(),'drawing-')))
  t.after(()=>rm(temp,{recursive:true,force:true}))
- const [A,B,P,U]=['A','B-extra','private','ungranted'].map(n=>join(temp,n))
+ const [A,B,P,U]=['A',extra,'private','ungranted'].map(n=>join(temp,n))
  for(const p of [A,B,P,U])await mkdir(p)
  const alias=join(temp,'alias')
  await symlink(P,alias,process.platform==='win32'?'junction':'dir')
@@ -277,4 +278,112 @@ test('revoked copy destination leaves the typed name intact and requires an expl
   choose(sketchB)
   await submit()
   assert.deepEqual(attempts, [['copy.svg',sketchA],['copy.svg',sketchB]])
+})
+
+function seedPlanet(files,file){
+ const text=toSVG(createDocument())
+ files.set(file,{type:'file',version:'1:2:3:4:5',size:Buffer.byteLength(text),text})
+ return text
+}
+const pen={type:'circle',id:'ink',x:12,y:15,r:4,fill:'none',stroke:'#000',strokeWidth:1}
+
+test('gallery selects an existing namesake child, autosaves and restores its exact binding',async t=>{
+ const {h,A,B,files,writes,start,env}=await setup(t,'B')
+ const path=basename(B)+'/星球.svg',file=join(A,path),other=join(B,'星球.svg')
+ files.set(dirname(file),{type:'directory'})
+ seedPlanet(files,file)
+ const original=seedPlanet(files,other)
+ const {works}=await h.send('list')
+ const entry=works.find(w=>w.root===A&&w.path===path)
+ assert.ok(entry)
+ assert.equal(works.length,2)
+ await assert.rejects(h.send('open',{path}),/目录/)
+ await assert.rejects(h.send('new',{root:A,path}),/路径/)
+ await assert.rejects(h.send('open',{root:A,path:basename(B)+'/不存在.svg'}),/找不到/)
+ assert.equal(h.host.peek('A').model.s.path,'')
+ await assert.rejects(h.send('copy',{root:A,path:basename(B)+'/副本.svg'}),/目录/)
+ assert.ok((await h.run('save',{path:join(A,basename(B),'新.svg')})).error)
+ assert.deepEqual(writes,[])
+ h.end(1)
+ await h.send('load',entry)
+ await h.send('open',entry)
+ await h.send('load',{root:B,path:'星球.svg'})
+ env.resources.reverse()
+ await h.send('commit',{objects:[pen],source:'pen'})
+ await t.waitFor(()=>assert.ok(writes.length===1&&!h.host.peek('A').model.s.dirty))
+ assert.deepEqual(fromSVG(files.get(file).text).objects.map(o=>o.id),['ink'])
+ const restored=start()
+ const {state}=await restored.send('snapshot')
+ assert.deepEqual([state.root,state.path],[A,path])
+ assert.equal((await restored.run('save')).path,path)
+ assert.deepEqual(writes,[file,file])
+ assert.equal(files.get(other).text,original)
+})
+
+test('a removed listed root cannot become an implicit child even before the first open',async t=>{
+ const {h,A,B,env,writes}=await setup(t)
+ assert.deepEqual((await h.run('list')).roots,[A,B])
+ env.resources=[{kind:'dir',path:A}]
+ const path=basename(B)+'/星球.svg'
+ await assert.rejects(h.send('copy',{root:A,path}),/目录/)
+ assert.ok((await h.run('save',{path})).error)
+ assert.deepEqual(writes,[])
+})
+
+for(const removed of ['main','extra'])test('removed '+removed+' blocks file access but preserves ink for explicit copy after restart',async t=>{
+ const {h,A,B,env,files,writes,start}=await setup(t)
+ const [root,destination]=removed==='main'?[A,B]:[B,A]
+ const path='星球.svg'
+ const original=seedPlanet(files,join(root,path))
+ seedPlanet(files,join(destination,path))
+ h.end(1)
+ await h.send('snapshot')
+ await h.send('open',{root,path})
+ await h.send('commit',{objects:[pen],source:'pen'})
+ env.resources=[{kind:'dir',path:destination}]
+ await assert.rejects(h.send('save'),/目录/)
+ await assert.rejects(h.send('load',{root,path}),/目录/)
+ await h.host.dispose()
+ const next=start()
+ next.end(1)
+ const draft=await next.send('snapshot')
+ assert.ok(draft.state.recovered&&draft.state.dirty&&draft.state.canUndo)
+ assert.equal(draft.state.root,root)
+ await assert.rejects(next.send('save'),/目录/)
+ await assert.rejects(next.send('copy',{path:'copy.svg'}),/目录/)
+ const copy=join(destination,'drawings','copy.svg')
+ await next.send('copy',{root:destination,path:'copy.svg'})
+ assert.deepEqual(writes,[copy])
+ assert.equal(files.get(join(root,path)).text,original)
+ assert.equal(fromSVG(files.get(copy).text).objects[0].id,'ink')
+})
+
+test('an ungranted or removed nested root cannot be browsed or opened through its parent',async t=>{
+ const {h,A,env,files,writes,policy}=await setup(t)
+ const nested=join(A,'nested'),path='nested/星球.svg'
+ await mkdir(nested)
+ files.set(nested,{type:'directory'})
+ seedPlanet(files,join(A,path))
+ env.resources.push({kind:'dir',path:nested})
+ const list=h.ctx.fs.listDir
+ h.ctx.fs.listDir=dir=>{assert.notEqual(dir,nested);return list(dir)}
+ assert.deepEqual((await h.send('list')).works,[])
+ await assert.rejects(h.send('load',{root:A,path}),/跨目录/)
+ policy.additionalWritableRoots.push(nested)
+ await h.send('open',{root:nested,path:'星球.svg'})
+ env.resources.pop()
+ await assert.rejects(h.send('save'),/目录/)
+ await assert.rejects(h.send('open',{root:A,path}),/跨目录/)
+ assert.deepEqual((await h.send('list')).works,[])
+ assert.deepEqual(writes,[])
+})
+
+test('a missing environment cannot re-enable a detached session root',async t=>{
+ const {h,A,B,env,writes}=await setup(t)
+ env.resources=[{kind:'dir',path:B}]
+ assert.deepEqual((await h.send('roots')).roots,[B])
+ h.ctx.get('workspaceRegistry').resolveBySession=()=>null
+ await assert.rejects(h.send('copy',{root:A,path:'lost.svg'}),/目录/)
+ await assert.rejects(h.send('list'),/目录/)
+ assert.deepEqual(writes,[])
 })

@@ -11,6 +11,8 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   if(typeof language!=='string')language='zh'
   const epoch=crypto.randomUUID(),row=table.get(sid)
   const saved=row&&JSON.parse(row.data)
+  const known=new Set([root,saved?.state?.root,...(saved?.state?.recent??[]).map(r=>r.root)].filter(Boolean))
+  const list=signal=>listDrawings(ctx,sid,signal,root,known)
   const fileBaseline=saved?.baseline??{}
   if(saved&&saved.root!==root)throw Error('工作区已更换，原作品仍保留')
   const listeners=new Set(),hands=new Map(),receipts=new Set(saved?.receipts)
@@ -30,14 +32,14 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     if(!ctx.sessions.get(sid))throw Error('会话不可用')
     await check()
    }
-   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline,root,data.root)
+   if(action==='save')return writeDrawing(ctx,sid,data.path,data.document,data.version,data.turnId!=null?signal:undefined,fileBaseline,root,data.root,known)
    if(action==='load'){
     const baseline={}
-    const result=await readDrawing(ctx,sid,data.path,baseline,root,data.root)
+    const result=await readDrawing(ctx,sid,data.path,baseline,root,data.root,known)
     return {...result,baseline}
    }
-   if(action==='roots')return {roots:(await directories(ctx,sid,root)).roots}
-   if(action==='list')return listDrawings(ctx,sid,undefined,root)
+   if(action==='roots')return {roots:(await directories(ctx,sid,root,known)).roots}
+   if(action==='list')return list()
    throw Error('未知文件操作')
   }
   const model=createDrawingModel(sid,{sessionRoot:root,language:()=>language,savedState:saved?.state,backend:{
@@ -51,7 +53,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     return {format,attachment,generated:true,downloadStarted:!!result.downloadStarted}
    }
   }})
-  const locate=args=>location(ctx,sid,root,args,model.s.root,model.s.recent)
+  const locate=args=>location(ctx,sid,root,args,model.s.root,model.s.recent,known)
   model.confirmDiscard=message=>confirmed||display({action:'confirm',message}).then(r=>!!r.confirmed)
   const active=()=>rounds.get(sid)
   const visible=()=>[...listeners].some(l=>l.visible)
@@ -144,7 +146,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    if(action==='list'||action==='roots')return call(action,a)
    if(action==='load'){
     const target=await locate(a)
-    return readDrawing(ctx,sid,target.path,undefined,root,target.root)
+    return readDrawing(ctx,sid,target.path,undefined,root,target.root,known)
    }
    if(action==='snapshot')return frame()
    if(action==='end'){end(clientId+':'+id);return {}}
@@ -271,7 +273,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
    running++
    try{return await request(a)}finally{running--;touched=Date.now()}
   }
-  return {root,model,visible,request:handle,watch,execute,finish,dispose,record,completed,idle}
+  return {root,model,list,visible,request:handle,watch,execute,finish,dispose,record,completed,idle}
  }
  async function get(sid,language){
   if(disposed||typeof sid!=='string'||!sid)throw Error('会话不可用')

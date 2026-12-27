@@ -36,8 +36,9 @@ async function physical(dir){
  try{return same(await realpath(dir),dir)&&(await stat(dir)).isDirectory()}catch{return false}
 }
 // Only inspect environment resources. Policy may also include private grants.
-export async function directories(ctx,sid,expected){
- const main=await drawingRoot(ctx,sid,expected),roots=[main],names=new Set()
+export async function directories(ctx,sid,expected,known=new Set()){
+ const main=await drawingRoot(ctx,sid,expected),roots=[main]
+ known.add(main)
  let detached=false
  const service=ctx.get?.('sandboxPolicy'),session=ctx.sessions?.get(sid)
  const policy=session&&service?await service.resolve({session}):undefined
@@ -45,34 +46,33 @@ export async function directories(ctx,sid,expected){
  if(registry){
   const id=(await registry.resolveBySession(sid))?.defaultEnvironmentId
   const env=id&&await registry.environments.get(id)
-  if(id&&(!env||env.id&&env.id!==id||!Array.isArray(env.resources)))throw Error('工作区目录不可用')
-  if(env){
-   detached=!env.resources.some(r=>r?.kind==='dir'&&absoluteDir(r.path)&&same(r.path,main))
-   if(!detached&&!await physical(main))detached=true
-   if(detached)roots.length=0
-   for(const r of env.resources){
-    if(r?.kind!=='dir'||!absoluteDir(r.path)||same(main,r.path))continue
-    names.add(basename(r.path).toLowerCase())
-    if(!policy)continue
-    if(!Array.isArray(policy.additionalWritableRoots)||!policy.additionalWritableRoots.some(p=>absoluteDir(p)&&same(p,r.path)))continue
-    if(!roots.some(p=>same(p,r.path))&&await physical(r.path))roots.push(r.path)
-   }
+  if(!id||!env||env.id&&env.id!==id||!Array.isArray(env.resources))throw Error('工作区目录不可用')
+  detached=!env.resources.some(r=>r?.kind==='dir'&&absoluteDir(r.path)&&same(r.path,main))
+  if(!detached&&!await physical(main))detached=true
+  if(detached)roots.length=0
+  for(const r of env.resources){
+   if(r?.kind!=='dir'||!absoluteDir(r.path)||same(main,r.path))continue
+   known.add(r.path)
+   if(!policy)continue
+   if(!Array.isArray(policy.additionalWritableRoots)||!policy.additionalWritableRoots.some(p=>absoluteDir(p)&&same(p,r.path)))continue
+   if(!roots.some(p=>same(p,r.path))&&await physical(r.path))roots.push(r.path)
   }
  }
- return {roots,names,policy,service,detached}
+ return {roots,policy,service,detached}
 }
 function choose(roots,root){
  const dir=absoluteDir(root)&&roots.find(r=>same(r,root))
  if(!dir)throw Error('作品目录不可用，请重新选择目录')
  return dir
 }
-export async function location(ctx,sid,main,args,current,recent=[]){
- const {roots,names,detached}=await directories(ctx,sid,main)
+export async function location(ctx,sid,main,args,current,recent=[],known=new Set()){
+ const {roots,detached}=await directories(ctx,sid,main,known)
  // A removed folder name must not turn into a relative child of the session root.
- for(const dir of [current,...recent.map(r=>r.root)])if(absoluteDir(dir)&&!same(dir,main))names.add(basename(dir).toLowerCase())
+ for(const dir of [current,...recent.map(r=>r.root)])if(absoluteDir(dir))known.add(dir)
  let {root,path}=args
  if(root!==undefined)root=choose(roots,root)
  if(args.action==='new'){
+  if(path!==undefined)throw Error('新建画布不能指定文件路径')
   if(!root&&(detached||roots.length>1||current!==main))throw Error('请指定新画布目录 root')
   return {...args,root:root??main}
  }
@@ -94,15 +94,26 @@ export async function location(ctx,sid,main,args,current,recent=[]){
  path=path.replaceAll('\\','/')
  if(path.split('/').some(part=>!part||part==='.'||/[. ]$/.test(part)))throw Error('文件路径无效')
  root??=main
- if(path.includes('/')&&(names.has(path.split('/')[0].toLowerCase())||root!==main&&path.split('/')[0].toLowerCase()===basename(main).toLowerCase()))
-  throw Error('请勿在相对路径中包含其他工作区目录名')
- if(roots.some(r=>r!==root&&inside(r,resolve(root,path))&&!inside(r,root)))throw Error('文件路径跨目录')
+ // Explicit reads still have to pass readDrawing before a binding changes.
+ const explicitRead=(args.action==='open'||args.action==='load')&&(absolute||args.root!==undefined)
+ if(!explicitRead)checkPrefix(known,main,root,path)
+ if(crosses(known,root,resolve(root,path)))throw Error('文件路径跨目录')
  return {...args,root,path,exact:absolute||args.root!==undefined}
 }
-async function access(ctx,sid,main,dir,path,write=false){
- const {roots,service,policy}=await directories(ctx,sid,main)
+function checkPrefix(known,main,root,path){
+ const prefix=path.split('/')[0].toLowerCase()
+ if(path.includes('/')&&[...known].some(dir=>
+    (!same(dir,main)||!same(root,main))&&basename(dir).toLowerCase()===prefix))
+  throw Error('请勿在相对路径中包含其他工作区目录名')
+}
+// A parent cannot substitute for a removed or ungranted nested resource.
+function crosses(known,dir,file){
+ return [...known].some(r=>inside(dir,r)&&(same(r,file)||inside(r,file)))
+}
+async function access(ctx,sid,main,dir,path,known,write=false){
+ const {roots,service,policy}=await directories(ctx,sid,main,known)
  choose(roots,dir)
- if(path&&roots.some(r=>inside(dir,r)&&inside(r,resolve(dir,path))))throw Error('文件路径跨目录')
+ if(typeof path==='string'&&crosses(known,dir,resolve(dir,path)))throw Error('文件路径跨目录')
  if(write&&service){
   if(!policy)throw Error('会话不可用')
   if(policy.mode==='read-only')throw Error('工作区只读，保存被拒绝 (denied)')
@@ -118,9 +129,9 @@ async function resolveFile(ctx,dir,path){
  if(!await ctx.fs.contains(root,file))throw Error('文件必须位于当前工作区')
  return file
 }
-export async function readDrawing(ctx,sid,path,baseline,expectedRoot,selected){
+export async function readDrawing(ctx,sid,path,baseline,expectedRoot,selected,known=new Set()){
  const main=await drawingRoot(ctx,sid,expectedRoot),dir=selected===undefined?main:selected
- await access(ctx,sid,main,dir,path)
+ await access(ctx,sid,main,dir,path,known)
  const file=await resolveFile(ctx,dir,path)
  const stat=await ctx.fs.stat(file).catch(e=>{if(e.code==='FS_NOT_FOUND')return undefined;throw e})
  if(!stat)throw Object.assign(Error('找不到指定的 SVG 文件'),{code:'FS_NOT_FOUND'})
@@ -130,14 +141,14 @@ export async function readDrawing(ctx,sid,path,baseline,expectedRoot,selected){
  const after=await ctx.fs.stat(file)
  if(after.type!=='file'||after.version!==stat.version||bytes.byteLength!==stat.size)throw Error('文件读取时已变化，请重新打开')
  const svg=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
- await access(ctx,sid,main,dir,path)
+ await access(ctx,sid,main,dir,path,known)
  const document=fromSVG(svg)
  if(baseline)Object.assign(baseline,{root:dir,path,version:stat.version,digest:digest(bytes)})
  return {document,version:stat.version,path}
 }
-export async function writeDrawing(ctx,sid,path,doc,version,signal,baseline,expectedRoot,selected){
+export async function writeDrawing(ctx,sid,path,doc,version,signal,baseline,expectedRoot,selected,known=new Set()){
  const main=await drawingRoot(ctx,sid,expectedRoot),dir=selected===undefined?main:selected
- await access(ctx,sid,main,dir,path)
+ await access(ctx,sid,main,dir,path,known)
  const file=await resolveFile(ctx,dir,path)
  const svg=toSVG(doc)
  if(Buffer.byteLength(svg)>maxBytes)throw Error('SVG 文件超过 5 MiB')
@@ -149,7 +160,8 @@ export async function writeDrawing(ctx,sid,path,doc,version,signal,baseline,expe
    throw Error('文件版本已变化，请重新打开，未覆盖')
   version=exists.version
  }else if(exists)throw Error('文件已存在，未覆盖')
- const policy=await access(ctx,sid,main,dir,path,true)
+ const policy=await access(ctx,sid,main,dir,path,known,true)
+ if(!replace)checkPrefix(known,main,dir,path.replaceAll('\\','/'))
  signal?.throwIfAborted()
  const saved=await ctx.fs.writeText(file,svg,replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'},signal,policy)
  if(baseline)Object.assign(baseline,{root:dir,path,version:saved.version,digest:digest(svg)})
@@ -162,12 +174,13 @@ function modified(entry){
  const ms=entry.mtimeMs??(parts.length===5?Number(parts[3])/1e6:NaN)
  return Number.isFinite(ms)&&Math.abs(ms)<8.64e15?Math.floor(ms):null
 }
-export async function listDrawings(ctx,sid,signal,expectedRoot){
+export async function listDrawings(ctx,sid,signal,expectedRoot,known=new Set()){
  const main=await drawingRoot(ctx,sid,expectedRoot)
- const {roots}=await directories(ctx,sid,main)
+ const {roots}=await directories(ctx,sid,main,known)
  const works=[]
  let skipped=0
  for(const dir of roots){
+  await access(ctx,sid,main,dir,undefined,known)
   const root=await ctx.fs.resolve(dir),folders=[{target:root,prefix:''}]
   const seen=new Set()
   for(const {target,prefix} of folders){
@@ -179,14 +192,14 @@ export async function listDrawings(ctx,sid,signal,expectedRoot){
     const {name,type,target:child,size}=entry
     if(name.startsWith('.')||name==='node_modules'||name.includes('/')||name.includes(String.fromCharCode(92))||!await ctx.fs.contains(root,child))continue
     const path=prefix+name
-    if(type==='directory')folders.push({target:child,prefix:path+'/'})
+    if(type==='directory'&&!crosses(known,dir,resolve(dir,path)))folders.push({target:child,prefix:path+'/'})
     if(type!=='file'||!name.toLowerCase().endsWith('.svg')||size>maxBytes)continue
     signal?.throwIfAborted()
-    try{await readDrawing(ctx,sid,path,undefined,main,dir)}catch{skipped++;continue}
+    try{await readDrawing(ctx,sid,path,undefined,main,dir,known)}catch{skipped++;continue}
     works.push({...(roots.length>1?{root:dir}:{}),path,modified:modified(entry)})
    }
   }
-  await access(ctx,sid,main,dir)
+  await access(ctx,sid,main,dir,undefined,known)
  }
  works.sort((a,b)=>(b.modified??0)-(a.modified??0)||a.path.localeCompare(b.path))
  return {roots,works,skipped}
