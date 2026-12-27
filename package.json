@@ -14,7 +14,7 @@
     "test:host": "python -B testkit/tt.py test"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-typert-protocol": "0.4.0-alpha.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.1",
     "esbuild": "0.27.2"
   },
   "exports": {
@@ -42,7 +42,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": "0.4.0-alpha.2"
+    "dsh": "0.4.0-alpha.2 || 0.4.0-rc.1"
   },
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",
@@ -74,5 +74,29 @@
   "bundleDependencies": [
     "zod",
     "playwright-core"
-  ]
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-scope": "0.4.0-alpha.2 || 0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-alpha.2 || 0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.4.0-alpha.2 || 0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-alpha.2 || 0.4.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-alpha.2 || 0.4.0-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-scope": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-storage-domain": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-registry-ptc": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    }
+  }
 }

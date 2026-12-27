@@ -298,7 +298,7 @@
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
     "tests/product/sidebar.mjs": "c074bb4e4c0e93e7bdf77d73c224e46f3447b63081262eafb5efa81e95ea2a49",
     "tests/regression/checks.py": "cb5e4b7abee51d5dd7eff5bb049aa08b415dce95101c8951f021337c981f1118",
-    "tests/regression/client.mjs": "96fa5779495386448093708e9c2c942191bcdce69dd59429fca22aadbd0c3393",
+    "tests/regression/client.mjs": "e9bfbce199039e4f742fb65ce6201c5652c23e72ccd7e1153032c93f36967f79",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "4ba4d4040a1ea4de03d13deedb55aae7fbf755fb94202f47974e26dd2a01d675",
     "text-box.test.mjs": "2564bab829f9ce112b47e07b1b3dc9b6106d4c4c7f5a4d7b3c2298404c0b1af4",

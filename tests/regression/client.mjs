@@ -5,8 +5,11 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-assert.equal(pkg.engines.dsh, '0.4.0-alpha.2')
-assert.equal(pkg.devDependencies['@deepseek-ai/dsh-typert-protocol'], pkg.engines.dsh)
+assert.equal(pkg.engines.dsh, '0.4.0-alpha.2 || 0.4.0-rc.1')
+assert.equal(pkg.devDependencies['@deepseek-ai/dsh-typert-protocol'], '0.4.0-rc.1')
+for (const name of ['scope', 'storage-domain', 'tool-registry-ptc', 'tools', 'typert-protocol']) {
+  assert.equal(pkg.peerDependencies[`@deepseek-ai/dsh-${name}`], pkg.engines.dsh)
+}
 assert.equal(pkg.name, 'dsh-drawing-together')
 assert.equal(pkg.exports['.'], './service.mjs')
 assert.equal(pkg.exports['./client'], './bundle.js')

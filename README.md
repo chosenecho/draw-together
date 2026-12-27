@@ -22,7 +22,7 @@
 
 正式版参考 · [复制安装源地址](https://chosenecho.github.io/try-together-index/) · [让 AI 用命令行安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
 
-一起画画 `0.5.1` 适用于 DeepSeek Harness Desktop 和 Web，此分支仅适配 Harness `0.4.0-alpha.2`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
+一起画画 `0.5.1` 适用于 DeepSeek Harness Desktop 和 Web，此分支支持 Harness `0.4.0-alpha.2` 和 `0.4.0-rc.1`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
 本分支保留了原包名和产品版本。请从 `alpha` 工作树执行 `npm ci --ignore-scripts`、`npm run build` 和 `npm pack`，使用本次生成的安装包。已发布的同版本标签和索引包不包含本分支改动。
 
