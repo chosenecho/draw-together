@@ -85,7 +85,6 @@
 
 <a id="035-阶段回顾"></a>
 
-0.3.5 阶段回顾见[第五阶段验收记录](https://github.com/ChosenEcho/draw-together/blob/main/docs/acceptance-phase5.md)。
 
 <a id="一起试试插件矩阵"></a>
 

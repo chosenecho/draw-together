@@ -1,6 +1,6 @@
 # AI 开发约定
 
-从[文档导航](docs/README.md)按任务查阅[产品需求](docs/PRD.md)、[架构设计](docs/architecture.md)、[界面规范](docs/ui-design.md)和[测试与验收](docs/testing.md)。使用和升级见[项目说明](README.md)。旧计划和验收记录仅供追溯。
+从[文档导航](docs/README.md)按任务查阅[产品需求](docs/PRD.md)、[架构设计](docs/architecture.md)、[界面规范](docs/ui-design.md)和[测试与验收](docs/testing.md)。使用和升级见[项目说明](README.md)。
 
 - 只完成用户要求及其必要配套修改，不扩大绘画插件的职责或功能范围。
 - 不恢复对象选择、框选、规划步骤、批量生成入口或自有绘画语言。几何计算和图形生成优先复用 DSH 代码执行能力。

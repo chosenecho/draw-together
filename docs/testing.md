@@ -110,7 +110,7 @@ foreach ($preset in 'standard','ptc') {
 
 ## 方案 C 专项回归
 
-按[现行架构](architecture.md)核对后台绘画、恢复和渲染。工程断言见[覆盖清单](coverage.md)，涉及真实宿主或模型的步骤按需选做。迁移背景见[0.4.0 历史计划](development-plan-0.4.0.md)。
+按[现行架构](architecture.md)核对后台绘画、恢复和渲染。工程断言见[覆盖清单](coverage.md)，涉及真实宿主或模型的步骤按需选做。
 
 ### BUG-001 复现与修复判定
 
