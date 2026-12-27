@@ -4,7 +4,7 @@
 
 你先画几笔，让 AI 在同一张画布上补出细节，再接手修改。
 
-[一起试试](https://github.com/ChosenEcho/try-together) · [安装指南](https://github.com/ChosenEcho/try-together/blob/main/document/install.md) · [数据与隐私](https://github.com/ChosenEcho/try-together/blob/main/document/privacy.md) · [常见问题](#常见问题) · [反馈问题](https://github.com/ChosenEcho/try-together/issues/new/choose)
+[一起试试](https://github.com/ChosenEcho/try-together) · [数据与隐私](https://github.com/ChosenEcho/try-together/blob/main/document/privacy.md) · [常见问题](#常见问题) · [反馈问题](https://github.com/ChosenEcho/try-together/issues/new/choose)
 
 <a id="试着画一幅乡间小景"></a>
 
@@ -20,15 +20,9 @@
 
 ## 安装与升级
 
-正式版参考 · [复制安装源地址](https://chosenecho.github.io/try-together-index/) · [让 AI 用命令行安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
-
-`https://chosenecho.github.io/try-together-index/index.json`
+[让 AI 安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
 
 一起画画 `0.6.0` 适用于 DeepSeek Harness Desktop 和 Web，仅支持 Harness `0.4.0-rc.1`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
-
-从源码安装时，请在本版本源码目录执行 `npm ci --ignore-scripts`、`npm run build` 和 `npm pack`，使用本次生成的安装包。
-
-在隔离的 Harness 环境中，Web 端执行 `dsh plugin --profile web add "<本次生成的 .tgz 绝对路径>"`。安装或更新前先保存作品并备份配置，安装后完整重启 Harness。
 
 **从旧包 `dsh-drawing` 迁移到 0.6.0** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
 
@@ -90,4 +84,4 @@
 
 <a id="一起试试插件矩阵"></a>
 
-[系列插件索引](https://github.com/ChosenEcho/try-together-index) · [MIT License](LICENSE)
+[MIT License](LICENSE)
