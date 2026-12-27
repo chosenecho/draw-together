@@ -1,6 +1,6 @@
 const PROGRAM_NAME='drawing_run_code'
 const STANDARD_PRESET='standard'
-const PROGRAM_DESCRIPTION='Run strict TypeScript scoped-repl statements for efficient drawing. Use top-level await, never top-level return. Its only tool is tools.drawing_canvas. Call tools.drawing_canvas to inspect and edit the current vector artwork. Use inspect(...) to show only the result needed for the next step.'
+const PROGRAM_DESCRIPTION='Run a TypeScript program for efficient drawing. Its only tool is tools.drawing_canvas. Call tools.drawing_canvas to inspect and edit the current vector artwork. Use inspect(...) to show only the result needed for the next step.'
 const PROGRAM_GUIDANCE={
   name:'dsh-drawing-run-code-guidance',
   order:640,
@@ -86,19 +86,15 @@ export async function loadDrawingRunCodeDependencies(){
 
 export function installDrawingRunCode(ctx,drawingTool,options={}){
   const load=options.load??loadDrawingRunCodeDependencies
-  let disposed=false,unmount=()=>{}
+  let stopped=false,disposeManager=()=>{}
   const injection=ctx.inject?.(['ptcRuntime','workingDirectory','tools','agents','systemPrompt'],owner=>{
-    if(disposed)return
-    unmount()
-    let stopped=false,disposeManager=()=>{}
-    const cleanup=unmount=()=>{if(!stopped){stopped=true;disposeManager()}}
-    owner.effect?.(()=>cleanup)
     void Promise.resolve(load()).then(deps=>{
       if(stopped)return
       disposeManager=mountDrawingRunCode({owner,base:owner,drawingTool,...deps,programSignal:options.programSignal,standardPreset:options.standardPreset??STANDARD_PRESET})
     }).catch(error=>ctx.logger?.warn?.(`dsh-drawing code execution unavailable: ${String(error)}`))
+    owner.effect?.(()=>()=>{stopped=true;disposeManager()})
   })
-  return ()=>{disposed=true;unmount();injection?.dispose?.()}
+  return ()=>{stopped=true;disposeManager();injection?.dispose?.()}
 }
 
 export const CODE_EXECUTION={PROGRAM_NAME,STANDARD_PRESET,PROGRAM_DESCRIPTION}

@@ -192,8 +192,8 @@ test('open dialog searches workspace works and recent works reopen from the file
     {path:'drawings/apple.svg',modified:null},
     {path:'drawings/boat.svg',modified:null},
   ]
-  const ui=renderSidebar({root:'A',displayName:'当前.svg'},{
-    model:{call:async action=>{if(action==='roots')return {roots:['A']};assert.equal(action,'list');return {roots:['A'],works,skipped:0}},open:async path=>{opened.push(path)}},
+  const ui=renderSidebar({displayName:'当前.svg'},{
+    model:{call:async action=>{assert.equal(action,'list');return {works,skipped:0}},open:async path=>{opened.push(path)}},
   })
   const openMenu=()=>{
     buttons(ui.getTree()).find(b=>labelOf(b)==='更多操作').props.onClick({currentTarget:{focus(){}}})

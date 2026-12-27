@@ -42,7 +42,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": "0.4.0-alpha.2 || 0.4.0-rc.1"
+    "dsh": "0.4.0-rc.1"
   },
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",
@@ -76,13 +76,17 @@
     "playwright-core"
   ],
   "peerDependencies": {
-    "@deepseek-ai/dsh-scope": "0.4.0-alpha.2 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-storage-domain": "0.4.0-alpha.2 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-ptc": "0.4.0-alpha.2 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.4.0-alpha.2 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.4.0-alpha.2 || 0.4.0-rc.1"
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-scope": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
     "@deepseek-ai/dsh-scope": {
       "optional": true
     },

@@ -1,6 +1,6 @@
 # 本仓宿主测试
 
-这些工具使用本仓源码、场景、测试依赖和打包产物，在隔离的 DSH Web profile 中测试绘画插件，不从其他仓库读取代码或场景。默认宿主为 `0.4.0-rc.1`，可用环境变量 `TT_RUNTIME_DSH=0.4.0-alpha.2` 复验旧版。
+这些工具使用本仓源码、场景、测试依赖和打包产物，在隔离的 DSH Web profile 中测试画法插件，不从其他仓库读取代码或场景。
 
 ```sh
 python -m pip install -r testkit/requirements.txt

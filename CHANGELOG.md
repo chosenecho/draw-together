@@ -1,12 +1,5 @@
 # Changelog
 
-## [Unreleased]
-
-### Fixed
-
-- The gallery can preview and open an existing SVG in a subfolder named after another workspace root. Autosave and recovery keep the selected file binding.
-- Removed folders can no longer be mistaken for new subfolders during the same canvas session. Nested resources retain their own access checks, and users can recover unsaved strokes by explicitly saving a copy in an available folder.
-
 ## [0.5.1] - 2026-12-27
 
 ### Changed

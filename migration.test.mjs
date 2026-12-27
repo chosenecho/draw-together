@@ -1,4 +1,3 @@
-import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -9,7 +8,7 @@ import { fromSVG, toSVG } from './model.mjs'
 const {saved, svg} = JSON.parse(readFileSync(new URL('./tests/product/legacy-0.4.4.json', import.meta.url)))
 
 test('dsh-drawing 0.4.4 session recovers with undo and redo after package rename', async t => {
-  const rows = new Map([['A', {data: JSON.stringify({...saved,root:resolve(saved.root)})}]])
+  const rows = new Map([['A', {data: JSON.stringify({...saved, root: '/workspace'})}]])
   const host = fixture(t, {rows})
   host.end(1)
   const current = await host.send('snapshot')

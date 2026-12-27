@@ -17,16 +17,16 @@ function thumbnail(doc){
   const svg=toSVG(doc)
   return new TextEncoder().encode(svg).length<=maxThumbnail?svg:''
 }
-function recentWorks(items,main){
+function recentWorks(items){
   const recent=[]
   for(const item of Array.isArray(items)?items:[]){
     const path=item?.path
-    if(typeof path!=='string'||!path||path.length>4096||recent.some(r=>r.path===path&&r.root===(item.root??main)))continue
+    if(typeof path!=='string'||!path||path.length>4096||recent.some(r=>r.path===path))continue
     let svg=''
     if(typeof item.thumbnail==='string' && item.thumbnail.length<=maxThumbnail && item.thumbnail){
       try{svg=thumbnail(fromSVG(item.thumbnail))}catch{} // Ignore corrupt previews independently of drafts.
     }
-    recent.push({root:item.root??main,path,name:filename(path),thumbnail:svg})
+    recent.push({path,name:filename(path),thumbnail:svg})
     if(recent.length===maxRecent)break
   }
   return recent
@@ -61,7 +61,7 @@ function patch(o,{id,groupId,...changes}){
 
 // Timers and wall clock are injectable so tests can advance autosave explicitly.
 export function createDrawingModel(sid,{
-  backend, savedState,sessionRoot,language=()=>'zh',
+  backend, savedState,language=()=>'zh',
   schedule=(fn,ms)=>setTimeout(fn,ms),
   cancel=id=>clearTimeout(id),
   clock=()=>Date.now(),
@@ -74,7 +74,7 @@ export function createDrawingModel(sid,{
   let lockOwner=null
   const turns=new Map()
   const historyOwners=new WeakMap()
-  let s={root:sessionRoot,path:'',generation,displayName:defaultName(language()),fileVersion:'',revision:0,visible:false,dirty:false,saveConflict:false,tool:'pen',size:6,aiWriteLock:false,
+  let s={path:'',generation,displayName:defaultName(language()),fileVersion:'',revision:0,visible:false,dirty:false,saveConflict:false,tool:'pen',size:6,aiWriteLock:false,
     status:'',zoom:1,color:'#2463eb',recent:[],canUndo:false,canRedo:false,aiStatus:'',aiNotice:'',changedIds:[]}
   const listeners=new Set()
   function set(values){s={...s,...values,canUndo:cursor>0,canRedo:cursor+1<history.length};listeners.forEach(f=>f())}
@@ -87,13 +87,13 @@ export function createDrawingModel(sid,{
     cursor=saved.cursor
     history[cursor]=doc
     restored=!!saved.dirty
-    set({root:saved.root===undefined?sessionRoot:saved.root,path,generation,displayName:filename(path)||saved.displayName||s.displayName,fileVersion:saved.fileVersion??'',
-      dirty:restored,saveConflict:!!saved.saveConflict,revision:doc.version,recent:recentWorks(saved.recent,sessionRoot),
+    set({path,generation,displayName:filename(path)||saved.displayName||s.displayName,fileVersion:saved.fileVersion??'',
+      dirty:restored,saveConflict:!!saved.saveConflict,revision:doc.version,recent:recentWorks(saved.recent),
       recovered:restored,saveError:'',status:restored?'已恢复本地草稿，请核对后手动保存':'已恢复上次画布'})
   }
   function dump(){
     const {path,displayName,fileVersion,dirty,saveConflict,recent}=s
-    const record={document:doc,root:s.root,path,displayName,fileVersion,dirty,saveConflict,recent,generation}
+    const record={document:doc,path,displayName,fileVersion,dirty,saveConflict,recent,generation}
     const shapes=[],indices=new Map()
     const frames=history.map(frame=>({...frame,objects:frame.objects.map(o=>{
       if(!indices.has(o)){indices.set(o,shapes.length);shapes.push(o)}
@@ -104,8 +104,8 @@ export function createDrawingModel(sid,{
   }
   if(savedState)recover(savedState)
   function remember(path,snapshot){
-    const item={root:s.root,path,name:filename(path),thumbnail:thumbnail(snapshot)}
-    set({recent:[item,...s.recent.filter(r=>r.root!==s.root||r.path!==path)].slice(0,maxRecent)})
+    const item={path,name:filename(path),thumbnail:thumbnail(snapshot)}
+    set({recent:[item,...s.recent.filter(r=>r.path!==path)].slice(0,maxRecent)})
   }
   function autosave(delay=700){
     cancel(timer)
@@ -198,27 +198,27 @@ export function createDrawingModel(sid,{
     return true
   }
   function serial(work){const next=io.then(work,work);io=next.catch(()=>{});return next}
-  async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false,ownedTurn,copy=false,root=s.root){
+  async function save(path,manual=true,expectedRevision,active=()=>true,keepDirectory=false,ownedTurn,copy=false){
     const locked=()=>s.aiWriteLock&&(!ownedTurn||lockOwner!==ownedTurn)
     if(locked())throw Error('AI 正在绘画，请等待任务结束或停止后再保存')
     path=path?.trim()||s.path||'drawings/'+s.displayName
     if(!keepDirectory&&path!==s.path&&!path.includes('/')&&!path.includes(String.fromCharCode(92)))path='drawings/'+path
     if(!path.toLowerCase().endsWith('.svg'))path+='.svg'
-    if(copy&&root===s.root&&path===s.path)throw Error('另存为需选择不同于原件的路径')
+    if(copy&&path===s.path)throw Error('另存为需选择不同于原件的路径')
     cancel(timer)
-    const requestGeneration=generation, requestPath=s.path,requestRoot=s.root
+    const requestGeneration=generation, requestPath=s.path
     return serial(async()=>{
-      if(locked()||!active()||generation!==requestGeneration||requestPath!==s.path||requestRoot!==s.root)throw Error('作品或视图已切换，保存已取消')
+      if(locked()||!active()||generation!==requestGeneration||requestPath!==s.path)throw Error('作品或视图已切换，保存已取消')
       if(expectedRevision!==undefined&&s.revision!==expectedRevision)throw Error('画布已变化，保存已取消')
-      const snapshot=doc, version=root===s.root&&path===s.path?s.fileVersion:''
+      const snapshot=doc, version=path===s.path?s.fileVersion:''
       set(copy?{busy:true}:{busy:true,status:'正在保存…'})
       try{
-        const out=await call('save',{root,path,document:snapshot,version,turnId:ownedTurn?.id})
-        if(copy||root!==requestRoot||ownedTurn&&requestPath&&path!==requestPath){
+        const out=await call('save',{path,document:snapshot,version,turnId:ownedTurn?.id})
+        if(copy||ownedTurn&&requestPath&&path!==requestPath){
           generation=token()
           if(ownedTurn)ownedTurn.generation=generation
         }
-        set({generation,root,path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,saveConflict:false,saveError:'',
+        set({generation,path,input:path,displayName:filename(path),fileVersion:out.version,dirty:snapshot!==doc,saveConflict:false,saveError:'',
           status:snapshot===doc?'已保存到工作区':'有新修改未保存'})
         if(manual){restored=false;set({recovered:false})}
         remember(path,snapshot)
@@ -237,7 +237,7 @@ export function createDrawingModel(sid,{
       finally{set({busy:false})}
     })
   }
-  function reset(next,path='',fileVersion='',owner,root=sessionRoot){
+  function reset(next,path='',fileVersion='',owner){
     cancel(timer)
     doc={...next,version:s.revision+1}
     history=[doc];cursor=0;generation=token();restored=false
@@ -245,17 +245,17 @@ export function createDrawingModel(sid,{
     lockOwner=null
     if(owner)owner.generation=generation
     handWaiters.forEach(resolve=>resolve()); handWaiters.clear()
-    set({root,path,generation,recovered:false,saveError:'',viewCommand:null,input:path,displayName:filename(path)||defaultName(language()),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
+    set({path,generation,recovered:false,saveError:'',viewCommand:null,input:path,displayName:filename(path)||defaultName(language()),fileVersion,revision:doc.version,dirty:false,saveConflict:false,
       preview:null,erasePreview:null,changedIds:[],aiStatus:'',aiNotice:'',aiWriteLock:false,status:path?'已打开工作区作品':'已新建画布'})
     if(path)remember(path,doc)
   }
-  async function newDocument(root=sessionRoot){
+  async function newDocument(){
     if(s.aiWriteLock){set({status:'请先停止 AI 绘画，再新建画布'});return false}
     if(s.busy){set({status:'请等待文件操作完成后再新建'});return false}
     const before=doc
     if(s.dirty&&!await (api.confirmDiscard||globalThis.confirm)('当前修改尚未保存，确定放弃修改并新建画布吗？'))return false
     if(s.aiWriteLock||doc!==before){set({status:'作品已变化，请重新操作'});return false}
-    reset(createDocument(),'','',undefined,root)
+    reset(createDocument())
     void view().catch(()=>{})
     return true
   }
@@ -277,7 +277,7 @@ export function createDrawingModel(sid,{
     try{return await Promise.race([ask(message),interrupted])}
     finally{done=true;clearTimeout(timer);delete turn.cancelConfirmation}
   }
-  async function open(path,active=()=>true,internal=false,turn,verify,root=sessionRoot){
+  async function open(path,active=()=>true,internal=false,turn,verify){
     if(s.aiWriteLock&&!internal)throw Error('AI 正在绘画，请先停止任务再打开其他作品')
     path=path?.trim()
     if(!path)throw Error('请输入工作区中的 SVG 文件路径')
@@ -291,11 +291,10 @@ export function createDrawingModel(sid,{
       cancel(timer)
       set({busy:true,status:'正在打开…',preview:null})
       try{
-        const v=await call('load',{root,path})
+        const v=await call('load',{path})
         if(verify)await verify()
         if(!current())throw Error('操作期间会话、画布或视图已更改，请重新打开')
-        reset(restoreGroups(v.document),path,v.version,turn,root)
-        backend?.opened?.(v.baseline)
+        reset(restoreGroups(v.document),path,v.version,turn)
         const opened=generation
         await view().catch(()=>{})
         return active()&&generation===opened
@@ -443,9 +442,9 @@ export function createDrawingModel(sid,{
       throw Object.assign(Error('画布或视图已变化，本次操作已停止'),{code:'CANVAS_CHANGED'})
     if(a.action==='open'){
       acquire()
-      if(!await open(a.path,active,true,turn,verify,a.root))throw Error('打开已取消')
+      if(!await open(a.path,active,true,turn,verify))throw Error('打开已取消')
       visibility(true)
-      return {root:s.root,path:s.path}
+      return {path:s.path}
     }
     if(a.action==='new'){
       if(s.dirty){
@@ -454,16 +453,16 @@ export function createDrawingModel(sid,{
         if(verify)await verify()
         if(!active()||ctx.generation!==generation||ctx.revision!==s.revision)throw Error('作品已变化，新建已取消')
       }
-      reset(createDocument(),'','',turn,a.root)
+      reset(createDocument(),'','',turn)
       void view().catch(()=>{})
-      return {root:s.root,path:s.path,displayName:s.displayName}
+      return {path:s.path,displayName:s.displayName}
     }
     if(a.action==='state'||a.action==='read'){
       const before=doc,viewId=generation
       const observation=await (backend?.observe??observeDrawing)(before,a)
       if(!active()||doc!==before||viewId!==generation)
         throw Object.assign(Error('观察期间画布发生变化'),{code:'CANVAS_CHANGED'})
-      return {root:s.root,path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,...observation}
+      return {path:s.path,displayName:s.displayName,visible:s.visible,dirty:s.dirty,...observation}
     }
     if(a.action==='view'){
       const {zoom,dx=0,dy=0,fit=false}=a
@@ -483,9 +482,9 @@ export function createDrawingModel(sid,{
     if(a.action==='save'||a.action==='close'){
       const revision=s.revision
       if(a.action==='save'){
-        await save(a.path,true,revision,active,a.exact,turn,false,a.root)
+        await save(a.path,true,revision,active,false,turn)
         if(!active()||s.revision!==revision||s.dirty)throw Error('画布已变化或尚未保存，请重新确认')
-        return {root:s.root,path:s.path}
+        return {path:s.path}
       }
       visibility(false)
       const closed=generation
@@ -586,9 +585,9 @@ export function createDrawingModel(sid,{
     const {document,path,displayName,fileVersion,saveConflict}=candidate
     validateDocument(document)
     const next={...document,version:s.revision+1}
-    recover({document:next,root:candidate.root,path,displayName,fileVersion,saveConflict,recent:s.recent,dirty:true,
+    recover({document:next,path,displayName,fileVersion,saveConflict,recent:s.recent,dirty:true,
       generation:token(),frames:[{...next,objects:next.objects.map((_,i)=>i)}],shapes:next.objects,cursor:0})
   }
-  const api={dump,restoreInput,dispose,get doc(){return doc},get s(){return s},set,sub,call,commit:(next,source='user')=>commit(next,source==='pen'?'pen':'user'),updateObject,editText:(id,text,revision=s.revision)=>updateObject(id,{text},revision),undo:()=>undo(),redo:()=>redo(),save,saveAs:(path,root)=>save(path,true,undefined,undefined,false,undefined,true,root),newDocument,open:(path,active,root)=>open(path,active,false,undefined,undefined,root),view,snapshot,run,visibility,beginHand,endHand,syncTurn,stopTurn,stopAI}
+  const api={dump,restoreInput,dispose,get doc(){return doc},get s(){return s},set,sub,call,commit:(next,source='user')=>commit(next,source==='pen'?'pen':'user'),updateObject,editText:(id,text,revision=s.revision)=>updateObject(id,{text},revision),undo:()=>undo(),redo:()=>redo(),save,saveAs:path=>save(path,true,undefined,undefined,false,undefined,true),newDocument,open:(path,active)=>open(path,active),view,snapshot,run,visibility,beginHand,endHand,syncTurn,stopTurn,stopAI}
   return api
 }

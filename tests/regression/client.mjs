@@ -5,10 +5,10 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-assert.equal(pkg.engines.dsh, '0.4.0-alpha.2 || 0.4.0-rc.1')
-assert.equal(pkg.devDependencies['@deepseek-ai/dsh-typert-protocol'], '0.4.0-rc.1')
-for (const name of ['scope', 'storage-domain', 'tool-registry-ptc', 'tools', 'typert-protocol']) {
-  assert.equal(pkg.peerDependencies[`@deepseek-ai/dsh-${name}`], pkg.engines.dsh)
+assert.equal(pkg.engines.dsh, '0.4.0-rc.1')
+assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '4.3.0')
+for (const [name, version] of Object.entries(pkg.peerDependencies)) {
+  if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, pkg.engines.dsh, name)
 }
 assert.equal(pkg.name, 'dsh-drawing-together')
 assert.equal(pkg.exports['.'], './service.mjs')
@@ -28,18 +28,3 @@ globalThis.window = { __ModuleLoader__: { load: module => seen.push(module) } }
 
 await import(pathToFileURL(resolve(pkg.exports['./client'])))
 assert.deepEqual(seen.map(m => [m.id, typeof m.factory]), [[pkg.name, 'function']])
-const plugin = seen[0].factory(() => ({}))
-const injections = [], cleanups = []
-let unmounted = false
-plugin.apply({
-  effect: f => cleanups.push(f()),
-  remote: { $mount: () => () => { unmounted = true } },
-  inject: keys => injections.push(keys),
-  slots: { inject() {} },
-  sidebarRightTabs: { register() {} },
-  sidebarRight: { registerCloseHandler() {} }
-})
-await Promise.resolve()
-assert.deepEqual(injections, [['remote:drawingWorks']])
-for (const cleanup of cleanups) await cleanup?.()
-assert.equal(unmounted, true)

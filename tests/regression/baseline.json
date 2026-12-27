@@ -2,11 +2,6 @@
   "schema": 1,
   "package": "dsh-drawing-together",
   "cases": {
-    "alpha.test.mjs": [
-      "alpha invalid, ambiguous and exec-host bindings never reach local files or create a work",
-      "alpha local binding supports native drawing, archival, list, switching and recovery",
-      "alpha root change during save blocks write and preserves the original work"
-    ],
     "audit.test.mjs": [
       "Chromium 实际解码整图、局部预览与对话导出的 PNG"
     ],
@@ -14,7 +9,6 @@
       "new standard agents are registered after publication",
       "preset changes add and remove the standard drawing program per agent",
       "ptc agents do not receive a second program entry",
-      "runtime reinjection restores one standard entry and ignores stale async registration",
       "standard gets a drawing-only drawing_run_code registry",
       "standard registration follows the optional preset registry lifecycle",
       "stopping a standard drawing program leaves other sessions and the caller signal live"
@@ -23,24 +17,6 @@
       "inaccessible session cannot be loaded or subscribed",
       "remote methods reject guests before decoding any session or accessing the store",
       "renderer does not inherit host credentials"
-    ],
-    "directories.test.mjs": [
-      "a missing environment cannot re-enable a detached session root",
-      "a removed listed root cannot become an implicit child even before the first open",
-      "alpha directory intersection excludes private grants, ungranted resources and redirected paths",
-      "alpha gallery, new and Save As show a folder selector only for multiple roots",
-      "alpha read-only retains extra-root artwork and draft, removal and changed primary never redirect saves",
-      "alpha revocation between version check and write blocks the original and stale directory prefixes",
-      "alpha tool saves exact paths and keeps equal file names and versions separate through preview and reopen",
-      "alpha unbound browser drafts require explicit Save As and reject foreign session roots",
-      "an ungranted or removed nested root cannot be browsed or opened through its parent",
-      "gallery browsing keeps the source, clears selection and never opens the other same-name drawing on cancel",
-      "gallery selects an existing namesake child, autosaves and restores its exact binding",
-      "recovered conflict names the original and keeps autosave paused when cancelling a copy",
-      "removed extra blocks file access but preserves ink for explicit copy after restart",
-      "removed main blocks file access but preserves ink for explicit copy after restart",
-      "removed source never redirects gallery, new or copy even with only one remaining folder",
-      "revoked copy destination leaves the typed name intact and requires an explicit new choice"
     ],
     "history.test.mjs": [
       "a crossed out target and multiple marks are removed together or left intact",
@@ -148,6 +124,7 @@
     ],
     "recovery.test.mjs": [
       "10k shapes retain 50 edits after reload and idle eviction",
+      "host and SVG operations keep the current workspace binding for the requested session",
       "idle sweep releases historical works and rounds but retains subscriptions and active work",
       "real Chrome process loss, abort, queued cancellation and fresh export",
       "unconfirmed input fails closed, retries storage and never acknowledges an unwritten draft"
@@ -276,33 +253,31 @@
     ]
   },
   "testSources": {
-    "alpha.test.mjs": "54b960460cd5e9ecf1a6d6f86c0cf3917c93bf0ea5509f9a76487abcf430225a",
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
-    "code-execution.test.mjs": "eb5be188d6673f274ef5168923a75ced8390b3f768c6ae6ab7f3805f1c2b9c82",
+    "code-execution.test.mjs": "4f0c3731d4beada9857c4ddc7b9db71f4b5253a279aaf82eed9914677c07bbd2",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
-    "directories.test.mjs": "4f662cf47a8c54e14c7f6d524b99bc88dc4952b914d6d769cd704dc2d51ef391",
-    "history.test.mjs": "53d0d0e1df7990086bb3a1f6546c2be76c11eb1a532904cd9cdd0b7ee7c45b63",
-    "migration.test.mjs": "8d90f92e8660d69a7ed38919e33386b7ea1c8336b4c5d0657cbfd79e21642845",
-    "model.test.mjs": "dd81befb02091694e6c9de9aad0b226b6dac6140811cb30a3cbe172ef138ad42",
+    "history.test.mjs": "0cd0c5ccd694d95b4d9f1087b706c4735774494c5f9f0a491aa1eb5a87f57e87",
+    "migration.test.mjs": "51bff249609d5bc7e6f4519b057a5d853841084fa114a5d18e71069f23f2ae65",
+    "model.test.mjs": "8766e5ca67ba8fcdb917315a85072e40a7360d5110a941ca8afdf68d2ead320c",
     "observe.test.mjs": "3500476d087ebfaa7758072bcf6257e7396dafd5f3103bc3a469031eb6d02b65",
     "phase3-turn.test.mjs": "3b61006541baf8672b4221292d7d2aa20e80b3f0ffcd03f38849dee76eb77a11",
     "phase4-host.test.mjs": "0c5abab297f262e855cb5119ef8a11f218b15273ea248a4e6625be14132441cd",
-    "policy.test.mjs": "d9468d8386a6db75dac068575a5cfa64fbe8c533e297ee9b9be52b426e79b686",
+    "policy.test.mjs": "05bb091670c3df187dd47c7548c243c5f6e7546816aebb777c1f783006c40a35",
     "primitives.test.mjs": "f685cdc3f587c2dd71d79bda4d60af9995ce92b5e8de01e4615143e56f890ea1",
     "product-regression.test.mjs": "20af3ae393b7e16c87d867eaf2c3589a54e020525f693b229f6135f86e38051c",
-    "recovery.test.mjs": "8027314234b43a76ac59c85e165d6ea3dab715af2c077b46ab276649bf1a973a",
+    "recovery.test.mjs": "c93b192f173c5d053a5d9eeefd5cb50bf93635528bc3141916b45065983673ae",
     "regression.test.mjs": "1ffab177f94033eb336fa3916fa7f9ca37185f9be7fe366096974e38e2a58a13",
     "state-turn.test.mjs": "ed9a3b6ac8fc1dcc62336ea5d7401161f60079b61a082331f896a8ceb0795c2c",
     "state.test.mjs": "5e07b029524b33ebd75543dad71647a8ca9505647477e0a812deea7747158089",
     "tests/product/connection.mjs": "4bf2fca9a5c9e8db72cef96518b3eafa29a3d2fa0f5b667852f4a2ceaae2b857",
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
-    "tests/product/sidebar.mjs": "c074bb4e4c0e93e7bdf77d73c224e46f3447b63081262eafb5efa81e95ea2a49",
+    "tests/product/sidebar.mjs": "f7b2430db8b24362e51b29ca04d8c4cdf6425ca9f7f3e4dd74e0256e4f60f278",
     "tests/regression/checks.py": "cb5e4b7abee51d5dd7eff5bb049aa08b415dce95101c8951f021337c981f1118",
-    "tests/regression/client.mjs": "e9bfbce199039e4f742fb65ce6201c5652c23e72ccd7e1153032c93f36967f79",
+    "tests/regression/client.mjs": "3460583bae8b74a24b015d05533fa70bfebcea987bb84594efffae20062dabe0",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "4ba4d4040a1ea4de03d13deedb55aae7fbf755fb94202f47974e26dd2a01d675",
     "text-box.test.mjs": "2564bab829f9ce112b47e07b1b3dc9b6106d4c4c7f5a4d7b3c2298404c0b1af4",
-    "ui-controls.test.mjs": "0b74b423a7079ac0f557142d06d26fab68ca0ebb23ff8d8bcf952fa8d0172f13",
+    "ui-controls.test.mjs": "6c38f8ddcb1c41fe1a396593728a9a2ef2d2f85524798cac36d47cc5693204a1",
     "wheel.test.mjs": "f1f8efd99fb8911eda2ac870be53e4613720d849e228d9e922e4eb9b73a69a68"
   }
 }

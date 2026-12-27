@@ -128,18 +128,12 @@ test('unsupported SVG content and invalid model fields fail validation', () => {
 
 // Simulate only the host's versioned filesystem. Use the plugin for all SVG I/O.
 const file = '作品/西瓜.svg'
-// The in-memory filesystem uses POSIX keys on both Windows and Linux.
-const workDir = process.platform === 'win32' ? 'C:/work' : '/work'
-const workScope = {sessionId:'s',roots:[{host:{kind:'local'},rootDir:workDir}]}
-function resolveWork(name,options){
-  return posix.resolve(options?.cwd === workDir ? '/work' : options?.cwd ?? '/', name === workDir ? '/work' : name)
-}
 function workspace() {
   const entries = new Map()
   const writes = []
   let revision = 0
   const fs = {
-    resolve: resolveWork,
+    resolve: (name, options) => posix.resolve(options?.cwd ?? '/', name),
     contains: (root, name) => name.startsWith(root + '/'),
     async stat(name) {
       const entry = entries.get(name)
@@ -158,7 +152,7 @@ function workspace() {
       return { version }
     }
   }
-  const ctx = { fs, workspaceFiles: { scopeOf: async sid => sid === 's' ? workScope : null } }
+  const ctx = { fs, workspaceFiles: { scopeOf: async sid => sid === 's' ? { sessionId: sid, roots: [{ host: { kind: 'local' }, rootDir: '/work' }] } : null } }
   return { fs, entries, writes,
     save: (doc, version, name = file) => writeDrawing(ctx, 's', name, doc, version),
     open: (name = file) => readDrawing(ctx, 's', name) }
@@ -399,11 +393,11 @@ test('listDrawings walks workspace SVGs, skips hidden, oversized and unreadable 
   {name:'escape.svg',type:'file',target:'/work-other/escape.svg',size:10,mtimeMs:900},
  ])
  const ctx={
-  fs:{resolve:resolveWork,contains:(root,name)=>name.startsWith(root+'/'),
+  fs:{resolve:(name,options)=>posix.resolve(options?.cwd??'/',name),contains:(root,name)=>name.startsWith(root+'/'),
    async stat(name){const e=entries.get(name);if(!e)throw Object.assign(new Error('missing'),{code:'FS_NOT_FOUND'});return {type:'file',size:e.bytes.length,version:e.version}},
    async readBytes(name){return entries.get(name).bytes},
    async listDir(target,signal){signal?.throwIfAborted();return dirs.get(target)??[]}},
-  workspaceFiles:{scopeOf:async()=>workScope},
+  workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/work'}]})},
  }
  const result=await listDrawings(ctx,'s')
  assert.deepEqual(result.works,[

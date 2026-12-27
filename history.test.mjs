@@ -1,4 +1,3 @@
-import {resolve} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {fixture} from './host-fixture.mjs'
@@ -167,7 +166,7 @@ test('same file, same bytes and only ctime changed: save against refreshed versi
  let text,version,guard
  const stat=ctime=>'11:22:'+Buffer.byteLength(text)+':333:'+ctime
  const cache={}
- const ctx={workspaceFiles:{scopeOf:sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:resolve('test')}]})},fs:{
+ const ctx={workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/test'}]})},fs:{
   resolve:p=>p,contains:()=>true,readBytes:async()=>Buffer.from(text),
   stat:async()=>version?{version,size:Buffer.byteLength(text),type:'file'}:undefined,
   writeText:async(file,svg,expected)=>{

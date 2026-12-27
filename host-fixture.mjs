@@ -1,18 +1,17 @@
-import {resolve} from 'node:path'
 import {readFile} from 'node:fs/promises'
 const source=(await readFile(new URL('./index.mjs',import.meta.url),'utf8'))
  .replace("import {defineTool} from '@deepseek-ai/dsh-tools'",'const defineTool=x=>x')
  .replace(/from '([.][/][^']+)'/g,(_,path)=>'from '+JSON.stringify(new URL(path,import.meta.url).href))
 const {apply}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 
-export function fixture(t,{rows=new Map(),scopeOf,fs,render,saveImage}={}){
+export function fixture(t,{rows=new Map(),render,saveImage}={}){
  const events=new Map(),files=new Map()
  let tool
  const ctx={on:(name,f)=>events.set(name,f),effect:f=>f(),systemPrompt:{section(){},context(){}},
   tools:{register:v=>{tool=v}},sessions:{get:id=>['A','B'].includes(id)},
-  workspaceFiles:{scopeOf:scopeOf??(async id=>ctx.sessions.get(id)?{sessionId:id,roots:[{host:{kind:'local'},rootDir:resolve('workspace')}]}:undefined)},
+  workspaceFiles:{scopeOf:async id=>ctx.sessions.get(id)?{sessionId:id,roots:[{host:{kind:'local'},rootDir:'/workspace'}]}:undefined},
   attachments:{saveImage:saveImage??(async()=>({id:'png'}))},
-  fs:fs??{resolve:p=>p,contains:()=>true,stat:async p=>files.get(p),
+  fs:{resolve:p=>p,contains:()=>true,stat:async p=>files.get(p),
    writeText:async(p,text)=>{const item={text,type:'file',version:crypto.randomUUID()};files.set(p,item);return item}}}
  const host=apply(ctx,{get:k=>rows.get(k),put:async(k,v)=>rows.set(k,v)},
   {render:render??(async doc=>({preview:'iVBORw0KGgo=',version:doc.version})),dispose(){}})
@@ -25,5 +24,5 @@ export function fixture(t,{rows=new Map(),scopeOf,fs,render,saveImage}={}){
  const send=(action,data={})=>host.request({action,sid:'A',clientId:'tab',id:crypto.randomUUID(),...host.peek('A')?.model.snapshot(),...data})
  const draw=()=>run('draw',{objects:[{type:'circle',x:100,y:100,r:12}]})
  start(1)
- return {ctx,host,files,agent,tool,start,end,run,send,draw,rows,events}
+ return {host,files,agent,tool,start,end,run,send,draw,rows,events}
 }

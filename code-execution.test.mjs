@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {CODE_EXECUTION,drawingRunCodeDescription,drawingRunCodeGuidance,installDrawingRunCode,mountDrawingRunCode} from './code-execution.mjs'
+import {CODE_EXECUTION,drawingRunCodeDescription,drawingRunCodeGuidance,mountDrawingRunCode} from './code-execution.mjs'
 
 function harness(initial='standard'){
   const agents=[],handlers=new Map(),included=[],prompts=[],scopes=[]
@@ -96,22 +96,13 @@ test('stopping a standard drawing program leaves other sessions and the caller s
   const h=harness(),first=h.add('one'),second=h.add('two')
   h.add('shared','ptc')
   const signals=new Map([[first,new AbortController()],[second,new AbortController()]])
-  const runtime={language:'typescript',programFormat:'scoped-repl',retainsState:true,resolve(input){assert.equal(this,runtime);return input},run(spec){assert.equal(this,runtime);return spec.signal}}
+  const runtime={resolve(input){assert.equal(this,runtime);return input},run(spec){assert.equal(this,runtime);return spec.signal}}
   const dispose=mountDrawingRunCode({owner:{ptcRuntime:runtime},base:h.base,drawingTool:{name:'drawing_canvas'},
     PtcToolRegistry:h.FakeRegistry,createScope:h.createScope,programSignal:a=>signals.get(a).signal})
   const caller=new AbortController()
-  assert.match(drawingRunCodeDescription(),/scoped-repl.*never top-level return/)
-  const programs=h.included.map(({registry},i)=>{
+  const programs=h.included.map(({registry})=>{
     const adapter=registry.options.runtime
-    assert.equal(adapter.programFormat,'scoped-repl')
-    assert.equal(adapter.retainsState,true)
-    const input={program:"inspect(await tools.drawing_canvas({action:'list'}))",discardCompletion:true,
-      stateOwner:[first,second][i],bindings:[{global:'tools',functions:{}}],signal:caller.signal}
-    const spec=adapter.resolve(input)
-    assert.deepEqual({...spec,signal:caller.signal},input)
-    assert.equal(spec.stateOwner,input.stateOwner)
-    assert.equal('stateOwner' in adapter.resolve({signal:caller.signal}),false)
-    return adapter.run(spec)
+    return adapter.run(adapter.resolve({signal:caller.signal}))
   })
   assert.equal(programs.length,2)
   signals.get(first).abort()
@@ -122,37 +113,4 @@ test('stopping a standard drawing program leaves other sessions and the caller s
   assert.equal(programs[1].aborted,true)
   dispose()
   assert.equal(h.included.length,0)
-})
-
-test('runtime reinjection restores one standard entry and ignores stale async registration',async()=>{
-  const h=harness(),cleanups=[]
-  h.add('standard')
-  h.add('native','ptc')
-  let inject
-  const ctx={inject(keys,fn){assert.ok(keys.includes('ptcRuntime'));inject=fn;return {dispose(){}}}}
-  const deps={PtcToolRegistry:h.FakeRegistry,createScope:h.createScope}
-  const pending=Promise.withResolvers()
-  let first=true
-  const dispose=installDrawingRunCode(ctx,{name:'drawing_canvas'},{load(){
-    if(first){first=false;return pending.promise}
-    return deps
-  }})
-  const mount=()=>inject({...h.base,ptcRuntime:{},effect:f=>cleanups.push(f())})
-  mount()
-  cleanups[0]()
-  mount()
-  await Promise.resolve()
-  assert.equal(h.included.length,1)
-  pending.resolve(deps)
-  await Promise.resolve()
-  assert.equal(h.included.length,1)
-  cleanups[1]()
-  assert.equal(h.included.length,0)
-  mount()
-  await Promise.resolve()
-  assert.equal(h.included.length,1)
-  assert.equal(h.prompts.length,1)
-  dispose()
-  assert.equal(h.included.length,0)
-  assert.equal(h.prompts.length,0)
 })
