@@ -5,6 +5,7 @@
   "version": "0.7.0",
   "type": "module",
   "private": false,
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "regression": "python -X utf8 -B tests/regression/run.py",
     "baseline:update": "python -X utf8 -B tests/regression/run.py --update",

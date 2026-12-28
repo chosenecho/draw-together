@@ -84,4 +84,4 @@
 
 <a id="一起试试插件矩阵"></a>
 
-[MIT License](LICENSE)
+[MITNC-1.1（No Capture）](LICENSE)
