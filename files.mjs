@@ -93,6 +93,6 @@ export async function listDrawings(ctx,sid,signal){
    works.push({path,modified:modified(entry)})
   }
  }
- works.sort((a,b)=>(b.modified??0)-(a.modified??0)||a.path.localeCompare(b.path))
+ works.sort((a,b)=>(b.modified??0)-(a.modified??0)||(a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
  return {works,skipped}
 }

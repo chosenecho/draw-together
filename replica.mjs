@@ -1,9 +1,10 @@
+import {dictionaries} from './drawing-locale.mjs'
 import {createDocument,toSVG} from './model.mjs'
 import {exportDrawing} from './ui.mjs'
 
 export function replica(sid,ready,show,close,release,language=()=>'zh'){
  const clientId=crypto.randomUUID(),listeners=new Set()
- let doc=createDocument(),s={displayName:'我的画作.svg',path:'',tool:'pen',size:6,color:'#2463eb',recent:[],changedIds:[],revision:0,status:'正在连接画布…'}
+ let doc=createDocument(),s={displayName:(dictionaries[language()]?.prefix??dictionaries.en.prefix)+'.svg',path:'',tool:'pen',size:6,color:'#2463eb',recent:[],changedIds:[],revision:0,status:'正在连接画布…'}
  let sequence=-1,epoch,hand,heartbeat,tail=Promise.resolve(),stream,refs=0,serial=0,lastCommand
  let eviction,channel,db,refresh=0
  const scope=JSON.stringify([globalThis.location?.pathname??'/',sid]),acknowledged=new Set()

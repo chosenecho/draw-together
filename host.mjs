@@ -7,8 +7,8 @@ const error=(code,message)=>Object.assign(Error(message),{code})
 export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  const works=new Map()
  let disposed=false
- function create(sid,root,language='zh'){
-  if(typeof language!=='string')language='zh'
+ function create(sid,root,language='en'){
+  if(typeof language!=='string')language='en'
   const epoch=crypto.randomUUID(),row=table.get(sid)
   const saved=row&&JSON.parse(row.data)
   const fileBaseline={}
@@ -85,7 +85,8 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
     notify()
    })
   }
-  async function *watch(clientId,abort){
+  async function *watch(clientId,abort,activeLanguage){
+   if(typeof activeLanguage==='string')language=activeLanguage
    const listener={clientId,visible:false}
    listeners.add(listener)
    for(const old of listeners)if(old!==listener&&old.clientId===clientId){
@@ -121,6 +122,10 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
   async function request(a){
    const {action,clientId,id,generation,revision}=a
    const client=[...listeners].find(l=>l.clientId===clientId)
+   if(action==='language'){
+    if(typeof a.language==='string')language=a.language
+    return {}
+   }
    if(action==='visibility'){
     const wasVisible=client?.visible
     if(client)client.visible=!!a.visible
@@ -273,7 +278,7 @@ export function createHost(ctx,table,rounds,stop,renderer=createRenderer()){
  timer.unref()
  return {get,sweep,peek:sid=>works.get(sid),
   async request(a){return (await get(a.sid,a.language)).request(a)},
-  async *watch(a,abort){yield* (await get(a.sid,a.language)).watch(a.clientId,abort)},
+  async *watch(a,abort){yield* (await get(a.sid,a.language)).watch(a.clientId,abort,a.language)},
   async dispose(){disposed=true;clearInterval(timer);await Promise.all([renderer.dispose(),...[...works.values()].map(w=>w.dispose())]);works.clear()}
  }
 }

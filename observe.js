@@ -28,7 +28,7 @@ var Observe = (() => {
 
   // text-box.mjs
   var font = "system-ui, Microsoft YaHei, sans-serif";
-  var segmenter = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+  var segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
   function rows(o) {
     const lines = [];
     let start = 0;

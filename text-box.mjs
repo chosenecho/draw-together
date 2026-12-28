@@ -2,7 +2,7 @@
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi))
 export const baseline = (size) => 6 + size * 1.06
 export const font = 'system-ui, Microsoft YaHei, sans-serif'
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
 let context
 export function wrap(text, size, width) {
   context ??= globalThis.document?.createElement?.('canvas')?.getContext?.('2d')

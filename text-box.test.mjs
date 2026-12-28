@@ -75,13 +75,20 @@ test('a rejected copy keeps the original save state and future saves usable', as
   assert.equal(m.s.dirty, false)
 })
 test('locale resources share all keys and named placeholders, fallback is English', () => {
-  assert.deepEqual(Object.keys(dictionaries.en), Object.keys(dictionaries.zh))
-  for (const key of Object.keys(dictionaries.en)) {
-    const params = (lang) => dictionaries[lang][key].match(/\{\w+\}/g)?.sort()
-    assert.deepEqual(params('en'), params('zh'), key)
-    assert.ok(dictionaries.en[key] && dictionaries.zh[key])
+  const languages = ['zh','en','ja','es','fr','de','ru','pt']
+  assert.deepEqual(Object.keys(dictionaries), languages)
+  for (const lang of languages) {
+    assert.deepEqual(Object.keys(dictionaries[lang]), Object.keys(dictionaries.zh))
+    for (const key of Object.keys(dictionaries.en)) {
+      const params = (code) => dictionaries[code][key].match(/\{\w+\}/g)?.sort()
+      assert.ok(dictionaries[lang][key].trim(), key)
+      assert.deepEqual(params(lang), params('zh'), key)
+    }
+    const model = createDrawingModel('new', {language: () => lang, schedule: () => 0})
+    assert.ok(model.s.displayName.startsWith(dictionaries[lang].prefix+'-'))
   }
-  assert.equal(translate(null, 'fr')('copy', { name: '作品' }), '作品 copy')
+  assert.equal(translate(null, 'fr')('copy', { name: '作品' }), 'Copie de 作品')
+  assert.equal(translate(null, 'unknown')('copy', { name: '作品' }), '作品 copy')
 })
 test('IME confirmation and local undo stay inside the text box. Ctrl S commits once before saving', async () => {
   const calls = []

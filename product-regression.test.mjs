@@ -229,6 +229,15 @@ test('DT07 live language changes preserve editor state, translated draft identit
   ] })
   ui.drag(120, 210)
   ui.type('未提交 · Sketch')
+  const originalName = ui.model.s.displayName
+  for (const [lang, label] of Object.entries({ja:'キャンバスのテキストボックス',fr:'Zone de texte de la toile',es:'Cuadro de texto del lienzo',de:'Textfeld auf der Leinwand',ru:'Текстовое поле на холсте',pt:'Caixa de texto na tela'})) {
+    ui.language(lang)
+    assert.equal(ui.input()['aria-label'], label)
+    assert.equal(ui.input().value, '未提交 · Sketch')
+    assert.equal(ui.model.s.displayName, originalName)
+    assert.equal(ui.commits.length, 0)
+    assert.equal(ui.writes.length, 0)
+  }
   ui.language('en')
   assert.equal(ui.input()['aria-label'], 'Canvas text box')
   assert.equal(ui.input().value, '未提交 · Sketch')
@@ -266,7 +275,12 @@ test('DT08 invalid copy stays in the dialog and cancellation preserves automatic
   await ui.tag('form').onSubmit({ preventDefault() {} })
   assert.equal(ui.tag('input')['aria-invalid'], true)
   assert.equal(ui.status(), '已保存')
-  ui.language('en')
+  for (const lang of ['ja','fr','es','de','ru','pt','en']) {
+    ui.language(lang)
+    assert.equal(ui.tag('input').ref.current.value, '../越界.svg')
+    assert.equal(ui.tag('input')['aria-invalid'], true)
+    assert.deepEqual(ui.writes, [path])
+  }
   assert.equal(ui.one(n => n.props.role === 'dialog', 'dialog')['aria-label'], 'Save as')
   assert.equal(ui.all(n => n.props.role === 'alert')[0].children[0], 'Enter an SVG file name without a folder path.')
   ui.click('Cancel')

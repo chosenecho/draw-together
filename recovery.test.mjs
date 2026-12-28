@@ -62,6 +62,17 @@ test('host and SVG operations keep the current workspace binding for the request
  assert.deepEqual(resolved,[])
 })
 
+test('AI creation uses the current DSH language without renaming the previous canvas',async t=>{
+ const h=fixture(t)
+ const initial=await h.send('snapshot',{language:'ja'})
+ assert.match(initial.state.displayName,/^絵-/)
+ await h.send('language',{language:'fr'})
+ assert.equal(h.host.peek('A').model.s.displayName,initial.state.displayName)
+ const created=await h.run('new')
+ assert.match(h.host.peek('A').model.s.displayName,/^Dessin-/,JSON.stringify(created))
+ assert.equal(h.files.size,0)
+})
+
 test('idle sweep releases historical works and rounds but retains subscriptions and active work',async t=>{
  const rounds=new Map(),ctx={sessions:{get:()=>true},workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/workspace'}]})}}
  const host=createHost(ctx,{get(){},put(){}},rounds)

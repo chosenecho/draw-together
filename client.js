@@ -95,7 +95,13 @@ window.__ModuleLoader__.load({
         )
         function Entry({ sessionId }) {
           useEffect(() => {
-            return model(sessionId).connect()
+            const current = model(sessionId)
+            const disconnect = current.connect()
+            // The host also creates drawings for AI turns while the pane is closed.
+            const unsubscribe = ctx.locale?.subscribe(() => {
+              void current.call('language').catch(() => {})
+            })
+            return () => { unsubscribe?.(); disconnect() }
           }, [sessionId])
           return null
         }

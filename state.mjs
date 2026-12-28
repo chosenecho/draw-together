@@ -1,3 +1,4 @@
+import {dictionaries} from './drawing-locale.mjs'
 import {exportDrawing} from './ui.mjs'
 import {observeDrawing} from './observe.mjs'
 import {createDocument, validateDocument, toSVG, fromSVG} from './model.mjs'
@@ -8,7 +9,7 @@ const filename=path=>path.split(/[\\/]/).pop()
 const maxRecent=12, maxThumbnail=24*1024
 function defaultName(language){
   const now=new Date(), pad=n=>String(n).padStart(2,'0')
-  return (language.startsWith('zh')?'我的画作-':'Drawing-')+now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate())+'-'+token().slice(0,6)+'.svg'
+  return (dictionaries[language]?.prefix??dictionaries.en.prefix)+'-'+now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate())+'-'+token().slice(0,6)+'.svg'
 }
 
 // A partial preview would misrepresent the saved drawing. Omit it for large works.

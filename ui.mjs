@@ -634,7 +634,6 @@ export function createDrawingUI(
         if (!e.repeat) m.set({ spacePan: true })
       }
     }
-    const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '')
     function historyMove(redo) {
       if (m.s.aiWriteLock || drag.current || editing.current) return
       // Keep shortcuts inside the panel when the clicked button becomes disabled.
@@ -1638,11 +1637,11 @@ export function createDrawingUI(
         h(
           'div',
           { className: 'dd-group', role: 'group', 'aria-label': t('history') },
-          button(t('undo') + ' ' + (mac ? '⌘ Z' : 'Ctrl + Z'), () => historyMove(false), {
+          button(t('undo') + ' ' + 'Ctrl + Z / ⌘ Z', () => historyMove(false), {
             glyph: 'undo',
             disabled: !!box || !s.canUndo,
           }),
-          button(t('redo') + ' ' + (mac ? '⌘ Shift Z' : 'Ctrl + Shift + Z / Ctrl + Y'), () => historyMove(true), {
+          button(t('redo') + ' ' + 'Ctrl + Shift + Z / Ctrl + Y / ⌘ Shift Z', () => historyMove(true), {
             glyph: 'redo',
             disabled: !!box || !s.canRedo,
           }),
