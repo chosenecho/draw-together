@@ -13,6 +13,7 @@ from host import Host
 from model import ModelServer
 
 TURN_TIMEOUT = {'L3': 90, 'L4': 300}
+L4_OVERALL_TIMEOUT = 30 * 60
 FAILED_TURN = re.compile('本轮失败|This turn failed|请求失败')
 
 
@@ -172,11 +173,14 @@ class Session:
         finally:
             host.stop()
             model.close()
-        result['usage'] = model.usage
-        if model.estimated_tokens:
-            result.update(usage_unknown=True, estimated_budget_tokens=model.estimated_tokens)
+        with model.lock:
+            result['usage'] = model.usage.copy()
+            if self.level == 'L4' and model.usage_missing:
+                result['usage_missing'] = sorted(model.usage_missing)
+            if model.usage_unknown:
+                result['usage_unknown'] = True
         result['models'] = sorted(model.models)
-        result['model_errors'] = model.errors
+        result['model_errors'] = list(model.errors)
         (self.out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')
         return result
 
@@ -217,10 +221,12 @@ class Session:
         if self.level in step.get('skip', {}):
             record.update(status='unverified', reason=step['skip'][self.level], seconds=0)
             return record
+        turn = None
         try:
             if 'say' in step:
                 model.begin_turn(step.get('script', []) if self.mode == 'scripted' else [],
                                  expect_.get('system_counts', {}))
+                turn = model.turn
                 self._say(page, host, model, step['say'], step.get('interrupts', []))
                 record['tool_calls'] = model.turn_calls()
                 record['interrupts_completed'] = len(step.get('interrupts', []))
@@ -238,9 +244,25 @@ class Session:
             record['status'], record['reason'] = 'fail', str(error)
         except Exception as error:
             record['status'], record['reason'] = 'fail', f'{type(error).__name__}: {str(error).splitlines()[0][:300]}'
+        failed_wait = turn is not None and record['status'] == 'fail' and 'requests' not in record
+        if failed_wait:
+            # Freeze the observed summaries before a late result can change a pending call.
+            with model.lock:
+                record['requests'] = list(model.snapshots.get(turn, []))
+                seen = model.seen_result_ids if model.turn == turn else ()
+                record['tool_calls'] = [
+                    {'name': call['name'], 'has_result': call.get('result') is not None or call.get('id') in seen}
+                    for call in model.turn_calls(turn)
+                ]
         shot = self.out / f'{index:02d}.png'
-        page.screenshot(path=str(shot))
-        record['screenshot'] = shot.name
+        try:
+            page.screenshot(path=str(shot))
+        except Exception:
+            # A secondary screenshot error must not discard an observed failed turn.
+            if not failed_wait or not (record['requests'] or record['tool_calls']):
+                raise
+        else:
+            record['screenshot'] = shot.name
         record['seconds'] = round(time.monotonic() - start, 1)
         return record
 
@@ -249,7 +271,9 @@ class Session:
         editor.fill(text)
         page.get_by_role('button', name='发送消息', exact=True).click()
         send = page.get_by_role('button', name='发送消息', exact=True)
-        deadline = time.monotonic() + TURN_TIMEOUT[self.level]
+        turn = model.turn
+        started = time.monotonic()
+        deadline = started + (L4_OVERALL_TIMEOUT if self.level == 'L4' else TURN_TIMEOUT[self.level])
         pending = [dict(item, _done=False) for item in interrupts]
         while time.monotonic() < deadline:
             for item in pending:
@@ -276,11 +300,23 @@ class Session:
                 raise StepFailed('model server: ' + model.errors[0])
             if FAILED_TURN.search('\n'.join(page.locator('main').all_inner_texts())):
                 raise StepFailed('host reported a failed turn')
-            if model.turn in model.finished and send.count() and send.first.is_visible():
+            ready = turn in model.finished and send.count() and send.first.is_visible()
+            if self.level == 'L4':
+                now = time.monotonic()
+                if now >= deadline:
+                    break
+                last = max(started, model.last_progress.get(turn, started))
+                if not ready and now - last >= TURN_TIMEOUT['L4']:
+                    if turn in model.finished:
+                        raise StepFailed('model finished but the send button did not recover')
+                    raise StepFailed(f"no progress for {TURN_TIMEOUT['L4']}s")
+            if ready:
                 if missed := [item.get('when') for item in pending if not item['_done']]:
                     raise Unverified(f'required interruption did not occur: {missed}')
                 page.wait_for_timeout(500)
                 return
+        if self.level == 'L4':
+            raise StepFailed(f'overall turn timeout after {L4_OVERALL_TIMEOUT}s')
         raise StepFailed(f'turn did not finish within {TURN_TIMEOUT[self.level]}s')
 
     def _do(self, page, host, action):
