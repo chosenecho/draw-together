@@ -39,8 +39,34 @@ test('AI observation keeps hand tools enabled, while the write lock disables edi
   for (const name of ['画笔','橡皮擦','形状','文本框']) {
     assert.equal(buttons(locked.tree).find(b => labelOf(b) === name)?.props.disabled, true, name + ' is disabled')
   }
+  for (const name of ['撤销','重做']) {
+    assert.equal(buttons(locked.tree).find(b => labelOf(b)?.startsWith(name + ' '))?.props.disabled, true, name + ' is disabled')
+  }
   assert.equal(buttons(locked.tree).find(b => labelOf(b) === '平移')?.props.disabled, false, 'toolbar pan remains available')
   assert.equal(buttons(footerOf(locked.tree)).find(b => labelOf(b) === '停止')?.props.disabled, false, 'stop remains enabled')
+})
+
+test('history buttons follow actual history availability and the AI write lock while browsing stays available', () => {
+  const historyAt = state => {
+    const ui = renderSidebar(state)
+    const find = name => buttons(ui.getTree()).find(b => labelOf(b)?.startsWith(name + ' '))
+    return { undo: find('撤销'), redo: find('重做') }
+  }
+  for (const [state, undoDisabled, redoDisabled] of [
+    [{ canUndo:false, canRedo:false }, true, true],
+    [{ canUndo:true, canRedo:false }, false, true],
+    [{ canUndo:false, canRedo:true }, true, false],
+    [{ canUndo:true, canRedo:true }, false, false],
+    [{ canUndo:true, canRedo:true, aiWriteLock:true }, true, true],
+  ]) {
+    const buttonsAt = historyAt(state)
+    assert.equal(buttonsAt.undo?.props.disabled, undoDisabled, 'undo ' + JSON.stringify(state))
+    assert.equal(buttonsAt.redo?.props.disabled, redoDisabled, 'redo ' + JSON.stringify(state))
+  }
+  const locked = renderSidebar({ aiWriteLock:true, canUndo:true, canRedo:true })
+  for (const name of ['平移','缩小','放大','适应画布']) {
+    assert.equal(buttons(locked.getTree()).find(b => labelOf(b) === name)?.props.disabled, false, name + ' stays usable')
+  }
 })
 
 test('property controls follow the active tool', () => {
@@ -228,13 +254,16 @@ test('Undo and Redo shortcuts honor the drawing lock and focused text inputs',()
  for(const locked of [true,false]){
   const ui=renderSidebar({aiWriteLock:locked,canUndo:true,canRedo:true})
   const panel=findAll(ui.tree,n=>n.type==='section'&&n.props.className==='dsh-drawing')[0]
-  const key=(key,shiftKey=false,input=false)=>panel.props.onKeyDown({
-   key,ctrlKey:true,shiftKey,target:{matches:()=>input},preventDefault(){}
+  const key=(key,{ctrlKey=true,metaKey=false,shiftKey=false,input=false}={})=>panel.props.onKeyDown({
+   key,ctrlKey,metaKey,shiftKey,target:{matches:()=>input},preventDefault(){}
   })
   key('z')
+  key('z',{ctrlKey:false,metaKey:true})
+  key('z',{shiftKey:true})
+  key('z',{ctrlKey:false,metaKey:true,shiftKey:true})
   key('y')
-  key('z',true)
-  key('y',false,true)
-  assert.deepEqual(ui.calls,locked?[]:[{undo:true},{redo:true},{redo:true}])
+  key('y',{input:true})
+  key('z',{ctrlKey:false,metaKey:true,input:true})
+  assert.deepEqual(ui.calls,locked?[]:[{undo:true},{undo:true},{redo:true},{redo:true},{redo:true}])
  }
 })

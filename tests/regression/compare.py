@@ -26,6 +26,8 @@ def manifest(root, package, cases):
     paths.update((root / "tests/helpers").rglob("*.mjs"))
     for script in ("client.mjs", "server.mjs", "tool-shim.mjs", "checks.py"):
         paths.add(root / "tests/regression" / script)
+    for fixture in ("host-fixture.mjs", "ui-test-harness.mjs"):
+        paths.add(root / fixture)
     return {
         "schema": 1,
         "package": package,

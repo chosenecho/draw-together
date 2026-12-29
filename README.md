@@ -77,7 +77,7 @@
 
 先执行 `npm ci --ignore-scripts`，单跑 Node 用例用 `npm test`。修改构建输入后执行 `npm run build`，同步更新受影响的 `bundle.js`、`service.mjs` 和 `observe.js`。
 
-日常运行受影响的 L0–L2 用例。提交、合并和正式发布前在本仓运行 `npm run regression`，按[测试与验收](https://github.com/ChosenEcho/draw-together/blob/main/docs/testing.md)和[需求覆盖清单](https://github.com/ChosenEcho/draw-together/blob/main/docs/coverage.md)核对差异与跳过项。真实宿主和真实模型复验均为可选项。
+日常运行受影响的 L0–L2 用例。提交、合并和正式发布前在本仓运行 `npm run regression`，按[测试与验收](https://github.com/ChosenEcho/draw-together/blob/main/docs/testing.md)和[需求覆盖清单](https://github.com/ChosenEcho/draw-together/blob/main/docs/coverage.md)核对差异与跳过项。产品体验不默认执行；用户要求或改动可能影响体验时按实际操作清单验证受影响部分。真实宿主（L3）与真实模型（L4）仅按需核对链路，不评价模型或作品质量。
 
 <a id="035-阶段回顾"></a>
 

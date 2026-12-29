@@ -14,9 +14,9 @@
 
 ## 验证
 
-按[测试与验收](testing.md)配置环境、运行回归和比较基线。用[产品回归覆盖](coverage.md)从需求定位断言及待另验项。
+按[测试与验收](testing.md)配置环境、运行日常工程回归、比较基线，并按操作清单执行产品体验验证。用[产品回归覆盖](coverage.md)从需求定位断言、反例及待另验项。
 
-根目录的 `*.test.mjs` 覆盖产品行为。`tests/product/` 提供产品测试夹具，`tests/regression/` 负责工程回归、包检查与基线比较。[宿主测试工具](../testkit/README.md)按需执行 `tests/scenarios/` 中的 L3 脚本模型或 L4 真实模型场景。
+根目录的 `*.test.mjs` 覆盖产品行为。`tests/product/` 提供产品测试夹具，`tests/regression/` 负责工程回归、包检查与基线比较。[宿主测试工具](../testkit/README.md)默认不执行，仅在需要核对真实宿主或模型链路时按需执行 `tests/scenarios/` 中的 L3 脚本模型或 L4 真实模型场景。
 
 ## 发版
 
