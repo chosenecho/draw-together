@@ -303,7 +303,7 @@
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
     "tests/product/sidebar.mjs": "f7b2430db8b24362e51b29ca04d8c4cdf6425ca9f7f3e4dd74e0256e4f60f278",
     "tests/regression/checks.py": "19b425557a5787b4e2a61a499d0f23bb143c976c1cfa78ee3dfe172319d1a56f",
-    "tests/regression/client.mjs": "3460583bae8b74a24b015d05533fa70bfebcea987bb84594efffae20062dabe0",
+    "tests/regression/client.mjs": "f860ca88d1531da51394b608616bf6e5c75344e8a89cc8e4e39c57298d24c406",
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "a8c31feab348bb79a80b7e562d5dd2ef880a4e85b58b603265f2a8d0275b7e8f",
     "text-box.test.mjs": "13c1f92d82cc36e591c63edb7456f544a0848e288da58e07b66f546c2b9da518",
