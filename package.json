@@ -2,7 +2,7 @@
   "icon": "./icons/icon.png",
   "name": "dsh-drawing-together",
   "description": "Sketch where you want something and let AI draw it. Keep editing on the same canvas, with undo and redo.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "type": "module",
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
@@ -49,7 +49,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": "0.4.0-rc.1"
+    "dsh": ">=0.4.0-rc.1 <=0.4.0-rc.2"
   },
   "repository": "github:ChosenEcho/draw-together",
   "homepage": "https://github.com/ChosenEcho/draw-together",
@@ -90,11 +90,11 @@
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.3.0",
-    "@deepseek-ai/dsh-scope": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-storage-domain": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-ptc": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.1"
+    "@deepseek-ai/dsh-scope": ">=0.4.0-rc.1 <=0.4.0-rc.2",
+    "@deepseek-ai/dsh-storage-domain": ">=0.4.0-rc.1 <=0.4.0-rc.2",
+    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.4.0-rc.1 <=0.4.0-rc.2",
+    "@deepseek-ai/dsh-tools": ">=0.4.0-rc.1 <=0.4.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-rc.1 <=0.4.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.2](https://github.com/ChosenEcho/draw-together/compare/v0.7.1...v0.7.2) - 2026-12-29
+
+- 新增对 DSH `0.4.0-rc.2` 的支持，继续支持 `0.4.0-rc.1`。
+
 ## [0.7.1] - 2026-12-29
 
 ### Changed

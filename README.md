@@ -22,9 +22,9 @@
 
 [让 AI 安装](https://github.com/ChosenEcho/try-together/blob/main/document/install-ai.md)
 
-一起画画 `0.7.1` 适用于 DeepSeek Harness Desktop 和 Web，仅支持 Harness `0.4.0-rc.1`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
+一起画画 `0.7.2` 支持 DeepSeek Harness Desktop 和 Web `0.4.0-rc.1` 至 `0.4.0-rc.2`，需要 Node.js 24 或更高版本。生成画布预览需要宿主环境可用的 Chrome、Edge 或 Chromium。
 
-**从旧包 `dsh-drawing` 迁移到 0.7.1** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
+**从旧包 `dsh-drawing` 迁移到 0.7.2** 时，先保存作品、备份配置，保留工作区文件和本地绘画数据。停用并移除旧包，在同一配置中安装新包，恢复原启用状态并完整重启。不要同时启用两个包。若原版本早于 `0.4.0`，内部草稿和撤销记录不会迁移，请在升级前把要保留的作品保存为 SVG。
 
 <a id="修改撤销和保存"></a>
 
