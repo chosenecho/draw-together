@@ -70,3 +70,45 @@ export async function connection(t, host, request) {
   await deliver(await host.send('snapshot'))
   return { client, rows, deliver }
 }
+
+// Open real replicas against one in-memory Host with their own subscriptions.
+// Keeps the shared local store so reconnect and multi-window cases need no browser.
+export function windows(t, host) {
+  const rows = localStore(t)
+  function open(clientId) {
+    if (typeof clientId !== 'string' || !clientId) throw Error('window clientId is required')
+    let closed = false
+    const remote = {
+      drawingWorks: {
+        async request(json) {
+          const value = await host.request({ ...JSON.parse(json), clientId })
+          return { ok: true, value: JSON.stringify(value) }
+        },
+        watch(json, signal) {
+          const args = JSON.parse(json)
+          return host.watch({ sid: args.sid, clientId, language: args.language }, signal)
+        },
+      },
+      $stream({ open }) {
+        const abort = new AbortController()
+        const stream = open(abort.signal)
+        return {
+          dispose() { abort.abort() },
+          async *[Symbol.asyncIterator]() {
+            for await (const value of stream) yield { value, accept() {} }
+          },
+        }
+      },
+    }
+    const client = replica('A', Promise.resolve({ remote }))
+    const disconnect = client.connect()
+    const close = () => {
+      if (closed) return
+      closed = true
+      disconnect()
+    }
+    t.after(close)
+    return { client, close }
+  }
+  return { rows, open }
+}

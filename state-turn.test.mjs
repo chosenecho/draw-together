@@ -12,17 +12,31 @@ function setup(){
 const draw=(m,turnId)=>m.run({turnId,turn:m.snapshot(),args:{action:'draw',objects:[circle]}})
 const pen=(m,id)=>m.commit({...m.doc,objects:[...m.doc.objects,{...circle,id,stroke:'#222222',fill:'none',strokeWidth:4}]},'pen')
 
-test('观察期间允许手绘，手绘门闩只等待 AI 写入',async()=>{
-  const m=setup();m.beginHand()
-  const pending=draw(m,'observe-turn')
-  await new Promise(resolve=>setImmediate(resolve))
-  assert.equal(m.doc.objects.length,0)
-  assert.equal(m.s.aiWriteLock,false)
-  pen(m,'hand')
-  m.endHand()
-  const result=await pending
-  assert.equal(result.code,'CANVAS_CHANGED')
-  assert.deepEqual(m.doc.objects.map(o=>o.id),['hand'])
+test('观察期间允许手绘，手绘门闩只等待 AI 写入，手绘后同轮重试且撤销按手绘和 AI 分步',async()=>{
+ const m=setup();m.beginHand()
+ const pending=draw(m,'observe-turn')
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(m.doc.objects.length,0)
+ assert.equal(m.s.aiWriteLock,false)
+ pen(m,'hand')
+ m.endHand()
+ const result=await pending
+ assert.equal(result.code,'CANVAS_CHANGED')
+ assert.deepEqual(m.doc.objects.map(o=>o.id),['hand'])
+ assert.equal(m.s.canUndo,true)
+ assert.equal(m.s.canRedo,false)
+ const retried=await draw(m,'observe-turn')
+ assert.equal(retried.success,true)
+ const final=structuredClone(m.doc.objects)
+ assert.deepEqual(final.map(o=>o.id),['hand',retried.changedIds[0]])
+ assert.equal(m.s.aiWriteLock,true)
+ assert.throws(()=>pen(m,'blocked'),/AI 正在绘画/)
+ m.syncTurn({id:'observe-turn',active:false})
+ assert.equal(m.s.aiWriteLock,false)
+ m.undo();assert.deepEqual(m.doc.objects.map(o=>o.id),['hand'])
+ m.undo();assert.equal(m.doc.objects.length,0)
+ m.redo();assert.deepEqual(m.doc.objects.map(o=>o.id),['hand'])
+ m.redo();assert.deepEqual(m.doc.objects,final)
 })
 
 test('等待手绘后重新核对版本，过期写入无副作用',async()=>{

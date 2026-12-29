@@ -19,16 +19,22 @@
       "renderer does not inherit host credentials"
     ],
     "history.test.mjs": [
+      "DH-02 save, observation, export, view and rejected edits preserve version and history while redo and new content follow snapshots",
+      "DH-05 two windows share undo and redo and reconnect keeps the current history",
       "a crossed out target and multiple marks are removed together or left intact",
       "a late acknowledgement cannot apply a queued Redo across another client edit",
       "a no-op manual commit after Undo must preserve Redo",
       "a stop before the replacement cannot remove a guide or replay it on retry",
       "marker replacement, save and two-step round trip keep unrelated work intact",
+      "multiple look-alike markers are replaced in place while same-style bystanders keep identity and order",
+      "partially completed markers survive stop, keep unfinished guides and undo as one turn",
       "rapid Undo and Redo round-trip through the actual replica and Host",
       "same file, same bytes and only ctime changed: save against refreshed version, never overwrite external edits",
+      "same-turn AI edits merge into one step, a hand stroke is separate, and dialogue and buttons move one step at a time",
       "same-value AI update after undo keeps the future state",
       "shared history survives saving, reconnecting and switching input sources",
-      "stale history command cannot undo an unseen edit from another window"
+      "stale history command cannot undo an unseen edit from another window",
+      "switching sessions keeps each work and its history separate"
     ],
     "migration.test.mjs": [
       "dsh-drawing 0.4.4 session recovers with undo and redo after package rename",
@@ -80,13 +86,15 @@
       "首个 state 在投递间隙切换作品，无权展开新画布"
     ],
     "phase3-turn.test.mjs": [
+      "AI lock blocks hand edits, history, save and switching works until stop releases them in order",
       "attachment completion rechecks revision and generation",
       "busy and invalid objects do not terminate a valid request",
       "hand edit after read requires reread, work switch invalidates original task",
       "host call identity deduplicates retries but not separate program calls",
       "no page: draw, observe, save and undo a complete round, isolated from B",
       "pre-aborted call cannot mutate the canvas",
-      "stop during an active stroke rejects pending and later writes; stale stop cannot stop next turn"
+      "stop during an active stroke rejects pending and later writes; stale stop cannot stop next turn",
+      "switching to another opened drawing while observing rejects the old turn and leaves both files intact"
     ],
     "phase4-host.test.mjs": [
       "closed windows do not receive downloads",
@@ -178,7 +186,7 @@
       "旧轮次的迟到结束或停止不能释放新轮次的编辑权",
       "未收到旧轮结束就进入新轮次时结束旧轮并释放编辑权",
       "等待手绘后重新核对版本，过期写入无副作用",
-      "观察期间允许手绘，手绘门闩只等待 AI 写入"
+      "观察期间允许手绘，手绘门闩只等待 AI 写入，手绘后同轮重试且撤销按手绘和 AI 分步"
     ],
     "state.test.mjs": [
       "AI 打开作品期间其他写入被拒绝，内部切换完成后归还编辑权",
@@ -257,6 +265,7 @@
       "Undo and Redo shortcuts honor the drawing lock and focused text inputs",
       "editing tools remain available when no AI write lock is active",
       "file menu keeps SVG and canvas-sized PNG export for the current work",
+      "history buttons follow actual history availability and the AI write lock while browsing stays available",
       "open dialog searches workspace works and recent works reopen from the file menu",
       "panel shortcuts save and zoom while text inputs keep browser editing keys",
       "property controls follow the active tool",
@@ -276,20 +285,21 @@
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
     "code-execution.test.mjs": "4f0c3731d4beada9857c4ddc7b9db71f4b5253a279aaf82eed9914677c07bbd2",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
-    "history.test.mjs": "0cd0c5ccd694d95b4d9f1087b706c4735774494c5f9f0a491aa1eb5a87f57e87",
+    "history.test.mjs": "d3d124512b79afa304eddcde36b2015d4b87d93af76e022212ffb231286e86ac",
+    "host-fixture.mjs": "90e40af4e106c6d6252946b4766db6befe53efe1ea4531c4fb16b0bfa649388c",
     "migration.test.mjs": "51bff249609d5bc7e6f4519b057a5d853841084fa114a5d18e71069f23f2ae65",
     "model.test.mjs": "8766e5ca67ba8fcdb917315a85072e40a7360d5110a941ca8afdf68d2ead320c",
     "observe.test.mjs": "3500476d087ebfaa7758072bcf6257e7396dafd5f3103bc3a469031eb6d02b65",
-    "phase3-turn.test.mjs": "3b61006541baf8672b4221292d7d2aa20e80b3f0ffcd03f38849dee76eb77a11",
+    "phase3-turn.test.mjs": "480b868621ea1695a73714bfcfb23a7900a876e7d24fc26ab545c58cc163b4f7",
     "phase4-host.test.mjs": "0c5abab297f262e855cb5119ef8a11f218b15273ea248a4e6625be14132441cd",
     "policy.test.mjs": "05bb091670c3df187dd47c7548c243c5f6e7546816aebb777c1f783006c40a35",
     "primitives.test.mjs": "f685cdc3f587c2dd71d79bda4d60af9995ce92b5e8de01e4615143e56f890ea1",
     "product-regression.test.mjs": "9f7778e568f64b0bf51c93ddf973c4516db7a7011374d1b0d358b58c80d6741b",
     "recovery.test.mjs": "830290aa3eca38cb6d825107bebd907d6b2936ec4e1c1f20f5c9601d5b7b6024",
     "regression.test.mjs": "1ffab177f94033eb336fa3916fa7f9ca37185f9be7fe366096974e38e2a58a13",
-    "state-turn.test.mjs": "ed9a3b6ac8fc1dcc62336ea5d7401161f60079b61a082331f896a8ceb0795c2c",
-    "state.test.mjs": "5e07b029524b33ebd75543dad71647a8ca9505647477e0a812deea7747158089",
-    "tests/product/connection.mjs": "4bf2fca9a5c9e8db72cef96518b3eafa29a3d2fa0f5b667852f4a2ceaae2b857",
+    "state-turn.test.mjs": "f393297b7dc6c84742af78472c8b7c74b6a8baa6510e2417bad46107a633be58",
+    "state.test.mjs": "700ebecb9838d6b670501e2c0c80e3ec784ea0730c8d3c1c7938f09606f470ce",
+    "tests/product/connection.mjs": "db263bf53072e4d4c332ff2c0bfaefbd132f8f54d8802e1d48d9cd7bab97f987",
     "tests/product/legacy-0.4.4.json": "6a7aab6f216705bf1d61adc6425be03a12d86c867d504cfa8135972baee04b1c",
     "tests/product/sidebar.mjs": "f7b2430db8b24362e51b29ca04d8c4cdf6425ca9f7f3e4dd74e0256e4f60f278",
     "tests/regression/checks.py": "19b425557a5787b4e2a61a499d0f23bb143c976c1cfa78ee3dfe172319d1a56f",
@@ -297,7 +307,8 @@
     "tests/regression/server.mjs": "705863f84e943854fd37acd89258958bdebc80c7e76c66fc41b381051a63c8e4",
     "tests/test_regressions.py": "a8c31feab348bb79a80b7e562d5dd2ef880a4e85b58b603265f2a8d0275b7e8f",
     "text-box.test.mjs": "13c1f92d82cc36e591c63edb7456f544a0848e288da58e07b66f546c2b9da518",
-    "ui-controls.test.mjs": "6c38f8ddcb1c41fe1a396593728a9a2ef2d2f85524798cac36d47cc5693204a1",
+    "ui-controls.test.mjs": "2badc66ec1254dcdebdcfa0d7415e8f91ef6c8447da6da6427f044f52e6b7f7a",
+    "ui-test-harness.mjs": "55ffd83da26e7a482a3805541638a9c63a93ea0a1676ab04fe566fc9c27ca46d",
     "wheel.test.mjs": "f1f8efd99fb8911eda2ac870be53e4613720d849e228d9e922e4eb9b73a69a68"
   }
 }

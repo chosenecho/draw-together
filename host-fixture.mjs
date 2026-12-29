@@ -12,7 +12,8 @@ export function fixture(t,{rows=new Map(),render,saveImage}={}){
   workspaceFiles:{scopeOf:async id=>ctx.sessions.get(id)?{sessionId:id,roots:[{host:{kind:'local'},rootDir:'/workspace'}]}:undefined},
   attachments:{saveImage:saveImage??(async()=>({id:'png'}))},
   fs:{resolve:p=>p,contains:()=>true,stat:async p=>files.get(p),
-   writeText:async(p,text)=>{const item={text,type:'file',version:crypto.randomUUID()};files.set(p,item);return item}}}
+   writeText:async(p,text)=>{const item={text,type:'file',size:Buffer.byteLength(text),version:crypto.randomUUID()};files.set(p,item);return item},
+   readBytes:async p=>{const item=files.get(p);if(!item)throw Object.assign(Error('missing'),{code:'FS_NOT_FOUND'});return Buffer.from(item.text)}}}
  const host=apply(ctx,{get:k=>rows.get(k),put:async(k,v)=>rows.set(k,v)},
   {render:render??(async doc=>({preview:'iVBORw0KGgo=',version:doc.version})),dispose(){}})
  t.after(()=>host.dispose())
