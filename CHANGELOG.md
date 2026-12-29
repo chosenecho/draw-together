@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1] - 2026-12-29
+
+### Changed
+
+- 项目许可证更新为 [MITNC-1.1（No Capture）](LICENSE)。
+- 补充回归测试，检查切换画作后旧操作不会改动新画作，以及多窗口下的编辑权、撤销与重做记录。绘画功能保持不变。
+
 ## [0.7.0] - 2026-12-28
 
 - 画布工具、文本框、画作管理、保存与导出提示均支持八种语言。手动或由 AI 新建画作时，默认名称跟随当前会话的 DSH 语言。
@@ -57,3 +64,4 @@
 
 [0.4.2]: https://github.com/ChosenEcho/draw-together/compare/v0.4.1...v0.4.2
 [0.4.3]: https://github.com/ChosenEcho/draw-together/compare/v0.4.2...v0.4.3
+[0.7.1]: https://github.com/ChosenEcho/draw-together/compare/v0.7.0...v0.7.1
