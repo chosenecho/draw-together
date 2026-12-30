@@ -6,6 +6,7 @@ import { fixture } from './host-fixture.mjs'
 import { fromSVG, toSVG } from './model.mjs'
 import { bounds } from './text-box.mjs'
 import { sidebar } from './tests/product/sidebar.mjs'
+import { createDrawingModel } from './state.mjs'
 
 const ctrl = { ctrlKey: true }
 const circle = (id, x) => ({ id, type: 'circle', x, y: 40, r: 10, fill: '#abc123', stroke: 'none', strokeWidth: 0 })
@@ -591,4 +592,656 @@ test('DT16 restoring one interrupted input keeps the other candidate until expli
   assert.equal(client.s.recovered, false)
   assert.deepEqual([...rows.keys()], [first.id])
   assert.equal([...h.files.values()][0].text, toSVG(client.doc))
+})
+
+test('DT17 late save reply after peer edit cannot overwrite newer state and undo-redo continue', async t => {
+  const h = fixture(t)
+  await h.send('snapshot')
+  const first = circle('first', 50), second = circle('second', 180), third = circle('third', 320)
+  const held = Promise.withResolvers(), gate = Promise.withResolvers()
+  const { client, deliver } = await connection(t, h, async a => {
+    const frame = await h.host.request(a)
+    if (a.action === 'save') {
+      held.resolve()
+      await gate.promise
+    }
+    return frame
+  })
+  await h.send('commit', { clientId: 'peer', objects: [first] })
+  const initial = await h.send('commit', { clientId: 'peer', objects: [first, second] })
+  await deliver(initial)
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first', 'second'])
+  await client.undo()
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first'])
+  assert.equal(client.s.canRedo, true)
+  await client.redo()
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first', 'second'])
+  await client.undo()
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first'])
+  assert.equal(client.s.canRedo, true)
+  const saving = client.save()
+  await held.promise
+  const newer = await h.send('commit', { clientId: 'peer', objects: [first, third] })
+  await deliver(newer)
+  assert.equal(client.s.revision, newer.state.revision)
+  assert.equal(client.s.dirty, true)
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first', 'third'])
+  gate.resolve()
+  await saving
+  assert.equal(client.s.revision, newer.state.revision)
+  assert.equal(client.s.dirty, true)
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first', 'third'])
+  assert.equal(client.s.canUndo, true)
+  assert.equal(client.s.canRedo, false)
+  assert.deepEqual(fromSVG([...h.files.values()][0].text).objects.map(o => o.id), ['first'])
+  await client.undo()
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first'])
+  assert.equal(client.s.canRedo, true)
+  await client.redo()
+  assert.deepEqual(client.doc.objects.map(o => o.id), ['first', 'third'])
+  assert.equal(client.s.canRedo, false)
+  await client.save()
+  assert.equal(client.s.dirty, false)
+  assert.deepEqual(fromSVG([...h.files.values()][0].text).objects.map(o => o.id), ['first', 'third'])
+})
+
+// 种子化属性用例固定在 product-regression.test.mjs，供 test:property 选取。
+const propertyEnvHooks = new WeakSet()
+function propertyEnv(t) {
+  if (!propertyEnvHooks.has(t)) {
+    propertyEnvHooks.add(t)
+    const keys = ['location', 'confirm', 'fetch']
+    const prior = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+    t.after(() => {
+      for (const [key, descriptor] of prior) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else delete globalThis[key]
+      }
+    })
+  }
+  const files = new Map(), calls = [], timers = new Map()
+  let version = 0, timerId = 0, now = 1_000_000, fetchGate = null
+  globalThis.location = { pathname: '/test-property' }
+  globalThis.confirm = () => true
+  function gateNext(action) {
+    let started, release
+    const startedPromise = new Promise(resolve => { started = resolve })
+    const released = new Promise(resolve => { release = resolve })
+    fetchGate = { action, started, released }
+    return { started: startedPromise, release: () => release() }
+  }
+  globalThis.fetch = async (_, options) => {
+    const req = JSON.parse(options.body)
+    calls.push(req)
+    const reply = data => ({ ok: true, json: async () => data })
+    if (req.action === 'view') return reply({})
+    if (req.action === 'load') {
+      if (fetchGate?.action === 'load') { const gate = fetchGate; fetchGate = null; gate.started(); await gate.released }
+      const file = files.get(req.path)
+      return reply({ document: fromSVG(file.svg), version: file.version })
+    }
+    assert.equal(req.action, 'save')
+    if (fetchGate?.action === 'save') { const gate = fetchGate; fetchGate = null; gate.started(); await gate.released }
+    const file = files.get(req.path)
+    if ((file?.version ?? '') !== req.version) return reply({ error: '版本冲突' })
+    files.set(req.path, { svg: toSVG(req.document), version: String(++version) })
+    return reply({ version: String(version) })
+  }
+  const options = {
+    schedule: (fn, ms) => { const id = ++timerId; timers.set(id, { fn, ms }); return id },
+    cancel: id => timers.delete(id),
+    clock: () => now,
+  }
+  const records = new Map()
+  function make(sid) {
+    const model = createDrawingModel(sid, { ...options, savedState: records.get(sid) })
+    model.sub(() => records.set(sid, structuredClone(model.dump())))
+    return model
+  }
+  const m = make('a')
+  async function fireTimers() {
+    for (const [id, timer] of [...timers]) if (timers.delete(id)) timer.fn()
+    await flush()
+  }
+  return { m, make, files, calls, timers, gateNext, fireTimers }
+}
+const drawPen = (m, object) => m.commit({ ...m.doc, objects: [...m.doc.objects, object] }, 'pen')
+function propertySeed() {
+  const raw = process.env.TEST_SEED
+  if (raw === undefined || raw === '') return 0x5eed2026
+  if (!/^\d+$/.test(raw) || Number(raw) > 0xffffffff) throw Error('TEST_SEED 须为十进制 uint32（0–4294967295）')
+  return Number(raw)
+}
+function propertyRng(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const propertySampleSeed = (seed, index) => (seed + Math.imul(index + 1, 0x9e3779b1)) >>> 0
+const propertyInt = (rng, n) => Math.floor(rng() * n)
+async function propertySample(seed, index, work) {
+  const derived = propertySampleSeed(seed, index), rng = propertyRng(derived), trace = []
+  try { await work(rng, derived, trace) }
+  catch (error) {
+    error.message = '[TEST_SEED=' + seed + ' sample=' + index + ' sampleSeed=' + derived + '] ' + error.message + (trace.length ? '\n操作轨迹: ' + trace.join(' ; ') : '')
+    throw error
+  }
+}
+const shapeKeys = ['type', 'x', 'y', 'r', 'width', 'height', 'x2', 'y2', 'd', 'text', 'fontSize', 'stroke', 'fill', 'strokeWidth', 'tx', 'ty', 'opacity', 'gradient']
+function shapeOf(o) {
+  const out = {}
+  for (const key of shapeKeys) if (o[key] !== undefined) out[key] = structuredClone(o[key])
+  return out
+}
+const withId = o => ({ id: o.id, ...shapeOf(o) })
+const resolveRef = (ref, ids) => ref.startsWith('h:') ? ref.slice(2) : ids.get(ref)
+function assertState(m, state, ids, label) {
+  const actual = m.doc.objects.map(withId)
+  const wanted = state.map(({ ref, ...rest }) => ({ id: resolveRef(ref, ids), ...rest }))
+  assert.deepEqual(actual, wanted, label)
+}
+function plainSvg(state) {
+  return { width: 1200, height: 800, version: 0, objects: state.map(object => structuredClone(object)) }
+}
+function refSvg(state, ids) {
+  return { width: 1200, height: 800, version: 0, objects: state.map(({ ref, ...rest }) => ({ id: resolveRef(ref, ids), ...rest })) }
+}
+
+test('Property 历史快照、保存与无变化操作保持撤销重做和非目标对象', async t => {
+  const seed = propertySeed(), samples = 28, steps = 32
+  for (let sample = 0; sample < samples; sample++) {
+    await propertySample(seed, sample, async (rng, derived, trace) => {
+      const { m, files, calls, fireTimers } = propertyEnv(t)
+      const ids = new Map()
+      let history = [[]], cursor = 0, revision = 0, dirty = false, disk = null, hand = 0, ai = 0
+      const ops = [['hand', 24], ['aiDraw', 16], ['aiUpdate', 12], ['undo', 16], ['redo', 12], ['save', 10], ['autosave', 7], ['view', 5], ['noop', 4]]
+      const total = ops.reduce((n, [, weight]) => n + weight, 0)
+      function pick() {
+        let roll = rng() * total
+        for (const [name, weight] of ops) if ((roll -= weight) < 0) return name
+        return 'view'
+      }
+      function push(next) {
+        history = history.slice(0, cursor + 1).concat([next])
+        if (history.length > 51) history.shift()
+        cursor = history.length - 1
+      }
+      for (let step = 0; step < steps; step++) {
+        let op = pick()
+        if (op === 'aiUpdate' && history[cursor].length === 0) op = 'hand'
+        trace.push(step + ':' + op)
+        if (op === 'hand') {
+          const id = 'h-' + (++hand)
+          const object = { id, type: 'circle', x: 10 + propertyInt(rng, 380), y: 20 + propertyInt(rng, 160), r: 6 + propertyInt(rng, 16), stroke: '#222222', fill: ['#dc2626', '#2563eb', 'none'][propertyInt(rng, 3)], strokeWidth: 4 }
+          drawPen(m, object)
+          push([...history[cursor], { ref: 'h:' + id, ...shapeOf(object) }])
+          revision++; dirty = true
+        } else if (op === 'aiDraw') {
+          const count = rng() < 0.3 ? 2 : 1
+          const objects = Array.from({ length: count }, () => ({ type: 'circle', x: 450 + propertyInt(rng, 120), y: 40 + propertyInt(rng, 200), r: 5 + propertyInt(rng, 15) }))
+          const result = await m.run({ turn: m.snapshot(), args: { action: 'draw', objects } })
+          assert.equal(result.success, true, result.error)
+          assert.equal(result.changedIds.length, count)
+          const next = [...history[cursor]]
+          for (let k = 0; k < count; k++) {
+            const ref = 'a' + (++ai)
+            ids.set(ref, result.changedIds[k])
+            next.push({ ref, ...shapeOf({ ...objects[k], stroke: '#222222', fill: 'none', strokeWidth: 4 }) })
+          }
+          push(next)
+          revision++; dirty = true
+        } else if (op === 'aiUpdate') {
+          const index = propertyInt(rng, history[cursor].length), target = history[cursor][index]
+          const fill = target.fill === '#16a34a' ? '#dc2626' : '#16a34a'
+          const result = await m.run({ turn: m.snapshot(), args: { action: 'update', id: resolveRef(target.ref, ids), changes: { fill } } })
+          assert.equal(result.success, true, result.error)
+          push(history[cursor].map((o, i) => i === index ? { ...o, fill } : o))
+          revision++; dirty = true
+        } else if (op === 'undo') {
+          m.undo()
+          if (cursor > 0) { cursor--; revision++; dirty = true }
+        } else if (op === 'redo') {
+          m.redo()
+          if (cursor + 1 < history.length) { cursor++; revision++; dirty = true }
+        } else if (op === 'noop') {
+          assert.equal(m.commit({ ...m.doc }, 'pen'), false)
+        } else if (op === 'view') {
+          const result = await m.run({ turn: m.snapshot(), args: { action: 'view', dx: 4 + propertyInt(rng, 10), dy: -propertyInt(rng, 10) } })
+          assert.equal(result.success, true, result.error)
+        } else if (op === 'save') {
+          await m.save()
+          dirty = false
+          disk = history[cursor]
+        } else {
+          const before = calls.filter(c => c.action === 'save').length
+          await fireTimers()
+          if (dirty) { dirty = false; disk = history[cursor] }
+          else assert.equal(calls.filter(c => c.action === 'save').length, before)
+        }
+        assert.equal(m.s.revision, revision, 'revision after ' + op)
+        assert.equal(m.s.dirty, dirty, 'dirty after ' + op)
+        assert.equal(m.s.canUndo, cursor > 0, 'canUndo after ' + op)
+        assert.equal(m.s.canRedo, cursor + 1 < history.length, 'canRedo after ' + op)
+        assertState(m, history[cursor], ids, 'objects after ' + op)
+        if (disk) assert.equal(files.get(m.s.path)?.svg, toSVG(refSvg(disk, ids)), 'saved file after ' + op)
+      }
+    })
+  }
+})
+
+test('Property 保存中续画与撤销重做在迟到回执下不丢修改且预览文件一致', async t => {
+  const seed = propertySeed(), samples = 24
+  for (let sample = 0; sample < samples; sample++) {
+    await propertySample(seed, sample, async (rng, derived, trace) => {
+      const { m, calls, files, gateNext, fireTimers } = propertyEnv(t)
+      const list = () => m.doc.objects.map(withId)
+      let history = [[]], cursor = 0, revision = 0, hand = 0
+      function penAt(id, x, y = 90) {
+        const object = { id, type: 'circle', x, y, r: 9, stroke: '#222222', fill: '#2563eb', strokeWidth: 4 }
+        drawPen(m, object)
+        history = history.slice(0, cursor + 1).concat([[...history[cursor], { id, ...shapeOf(object) }]])
+        cursor = history.length - 1
+        revision++
+      }
+      const initial = 1 + propertyInt(rng, 4)
+      for (let i = 0; i < initial; i++) penAt('s-' + (++hand), 20 + 30 * hand)
+      const premoves = propertyInt(rng, 4)
+      for (let i = 0; i < premoves; i++) {
+        if (rng() < 0.5) {
+          m.undo()
+          if (cursor > 0) { cursor--; revision++; trace.push('pre:undo') }
+          else trace.push('pre:undo-boundary')
+        } else {
+          m.redo()
+          if (cursor + 1 < history.length) { cursor++; revision++; trace.push('pre:redo') }
+          else trace.push('pre:redo-boundary')
+        }
+      }
+      const gate = gateNext('save')
+      const saving = m.save()
+      await gate.started
+      const snapshot = structuredClone(history[cursor])
+      const snapshotRevision = revision
+      assert.equal(m.s.busy, true)
+      assert.equal(m.s.revision, snapshotRevision)
+      assert.deepEqual(list(), snapshot)
+      trace.push('save-snapshot:' + cursor)
+      assert.deepEqual(calls.filter(c => c.action === 'save').at(-1).document.objects.map(withId), snapshot)
+      let changed = false
+      const nested = 1 + propertyInt(rng, 5)
+      for (let i = 0; i < nested; i++) {
+        const roll = rng()
+        const op = roll < 0.35 ? 'pen' : roll < 0.6 ? 'undo' : roll < 0.8 ? 'redo' : roll < 0.9 ? 'view' : 'noop'
+        trace.push('nested:' + op)
+        if (op === 'pen') {
+          penAt('n-' + (++hand), 40 + 20 * hand, 200)
+          changed = true
+        } else if (op === 'undo') {
+          m.undo()
+          if (cursor > 0) { cursor--; revision++; changed = true }
+        } else if (op === 'redo') {
+          m.redo()
+          if (cursor + 1 < history.length) { cursor++; revision++; changed = true }
+        } else if (op === 'view') {
+          const result = await m.run({ turn: m.snapshot(), args: { action: 'view', dx: 5, dy: -3 } })
+          assert.equal(result.success, true, result.error)
+        } else {
+          assert.equal(m.commit({ ...m.doc }, 'pen'), false)
+        }
+      }
+      const finalState = structuredClone(history[cursor])
+      const finalRevision = revision
+      assert.equal(m.s.revision, finalRevision)
+      assert.deepEqual(list(), finalState)
+      assert.equal(m.s.canUndo, cursor > 0)
+      assert.equal(m.s.canRedo, cursor + 1 < history.length)
+      const savesBeforeRelease = calls.filter(c => c.action === 'save').length
+      gate.release()
+      await saving
+      const savedSvg = files.get(m.s.path).svg
+      assert.equal(savedSvg, toSVG(plainSvg(snapshot)), 'late reply only confirms the snapshot started')
+      assert.equal(m.s.busy, false)
+      assert.equal(m.s.revision, finalRevision, 'late save reply cannot change revision')
+      assert.deepEqual(list(), finalState, 'late save reply cannot roll back newer content')
+      assert.equal(m.s.canUndo, cursor > 0, 'late save reply keeps Undo availability')
+      assert.equal(m.s.canRedo, cursor + 1 < history.length, 'late save reply keeps Redo availability')
+      assert.equal(m.s.dirty, changed, 'late save reply only marks unchanged snapshots saved')
+      assert.equal(m.s.status, changed ? '有新修改未保存' : '已保存到工作区')
+      assert.equal(m.s.recent[0].path, m.s.path)
+      assert.equal(m.s.recent[0].thumbnail, savedSvg, 'thumbnail keeps the saved snapshot')
+      assert.equal(calls.filter(c => c.action === 'save').length, savesBeforeRelease)
+      const savesBeforeAuto = calls.filter(c => c.action === 'save').length
+      await fireTimers()
+      if (changed) {
+        assert.equal(calls.filter(c => c.action === 'save').length, savesBeforeAuto + 1, 'newer edits schedule the next save')
+        assert.equal(m.s.dirty, false)
+        assert.equal(m.s.status, '已保存到工作区')
+        assert.equal(files.get(m.s.path).svg, toSVG(plainSvg(finalState)))
+      } else {
+        assert.equal(calls.filter(c => c.action === 'save').length, savesBeforeAuto, 'unchanged snapshot needs no extra save')
+        assert.equal(m.s.dirty, false)
+        assert.equal(files.get(m.s.path).svg, savedSvg)
+      }
+      assert.equal(m.s.revision, finalRevision)
+      assert.deepEqual(list(), finalState)
+      if (cursor > 0) {
+        const past = history[cursor - 1]
+        m.undo()
+        assert.equal(m.s.revision, finalRevision + 1)
+        assert.deepEqual(list(), past)
+        assert.equal(m.s.canRedo, true)
+        m.redo()
+        assert.deepEqual(list(), finalState)
+      }
+      if (cursor + 1 < history.length) {
+        const future = history[cursor + 1]
+        const base = m.s.revision
+        m.redo()
+        assert.equal(m.s.revision, base + 1)
+        assert.deepEqual(list(), future)
+        assert.equal(m.s.canUndo, true)
+        m.undo()
+        assert.deepEqual(list(), finalState)
+        assert.equal(m.s.canRedo, true)
+      }
+    })
+  }
+})
+
+test('Property 换作与另存副本隔离旧快照和旧轮次且不改动新作品与原文件', async t => {
+  const seed = propertySeed(), samples = 18, switches = ['new', 'open', 'copy']
+  for (let sample = 0; sample < samples; sample++) {
+    await propertySample(seed, sample, async (rng, derived, trace) => {
+      const { m, make, files } = propertyEnv(t)
+      let history = [[]], cursor = 0, revision = 0, hand = 0
+      function addHand(id, x, y) {
+        const object = { id, type: 'circle', x, y, r: 8, stroke: '#222222', fill: '#2563eb', strokeWidth: 4 }
+        drawPen(m, object)
+        history = history.slice(0, cursor + 1).concat([[...history[cursor], { id, ...shapeOf(object) }]])
+        cursor = history.length - 1
+        revision++
+      }
+      const initial = 1 + propertyInt(rng, 3)
+      for (let i = 0; i < initial; i++) addHand('h-' + (++hand), 20 + 25 * hand, 60 + 20 * i)
+      for (let i = 0; i < propertyInt(rng, 3); i++) {
+        if (rng() < 0.5) { m.undo(); if (cursor > 0) { cursor--; revision++; trace.push('pre:undo') } }
+        else { m.redo(); if (cursor + 1 < history.length) { cursor++; revision++; trace.push('pre:redo') } }
+      }
+      await m.save('drawings/first.svg')
+      assert.equal(m.s.dirty, false)
+      const firstSavedSvg = files.get('drawings/first.svg').svg
+      assert.equal(firstSavedSvg, toSVG(plainSvg(history[cursor])))
+      if (rng() < 0.5) {
+        addHand('u-' + (++hand), 520, 220)
+        trace.push('unsaved-hand')
+      }
+      const kind = switches[sample % switches.length]
+      trace.push('switch:' + kind)
+      let otherState = null
+      if (kind === 'open') {
+        const other = make('b')
+        const object = { id: 'other-1', type: 'rect', x: 30, y: 40, width: 50, height: 20, stroke: '#222222', fill: '#f59e0b', strokeWidth: 4 }
+        drawPen(other, object)
+        await other.save('drawings/other.svg')
+        otherState = fromSVG(files.get('drawings/other.svg').svg).objects.map(withId)
+      }
+      const oldGeneration = m.s.generation, oldRevision = m.s.revision
+      const oldSnapshot = m.snapshot()
+      const oldTurnId = 'old-turn-' + sample
+      const viewed = await m.run({ turnId: oldTurnId, turn: oldSnapshot, args: { action: 'view', dx: 2, dy: -1 } })
+      assert.equal(viewed.success, true, viewed.error)
+      assert.equal(m.s.aiWriteLock, false)
+      assert.equal(m.s.revision, oldRevision)
+      const preState = structuredClone(history[cursor]), preCursor = cursor
+      trace.push('old-turn-active')
+      if (kind === 'new') {
+        const switched = await m.newDocument()
+        assert.equal(switched, true)
+        assert.notEqual(m.s.generation, oldGeneration, 'new work needs a new generation')
+        assert.equal(m.s.path, '')
+        assert.equal(m.s.dirty, false)
+        assert.equal(m.s.revision, oldRevision + 1)
+        assert.equal(m.s.canUndo, false)
+        assert.equal(m.s.canRedo, false)
+        assert.deepEqual(m.doc.objects, [])
+      } else if (kind === 'open') {
+        const switched = await m.open('drawings/other.svg')
+        assert.equal(switched, true)
+        assert.notEqual(m.s.generation, oldGeneration, 'opened work needs a new generation')
+        assert.equal(m.s.path, 'drawings/other.svg')
+        assert.equal(m.s.dirty, false)
+        assert.equal(m.s.revision, oldRevision + 1)
+        assert.equal(m.s.canUndo, false)
+        assert.equal(m.s.canRedo, false)
+        assert.deepEqual(m.doc.objects.map(withId), otherState)
+      } else {
+        await m.saveAs('drawings/copy.svg')
+        assert.notEqual(m.s.generation, oldGeneration, 'another work saved as a copy needs a new generation')
+        assert.equal(m.s.path, 'drawings/copy.svg')
+        assert.equal(m.s.dirty, false)
+        assert.equal(m.s.revision, oldRevision)
+        assert.equal(m.s.canUndo, preCursor > 0)
+        assert.equal(m.s.canRedo, preCursor + 1 < history.length)
+        assert.deepEqual(m.doc.objects.map(withId), preState)
+        assert.equal(files.get('drawings/copy.svg').svg, toSVG(plainSvg(preState)))
+      }
+      assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg, 'copying or switching never rewrites the original file')
+      const newGeneration = m.s.generation, newRevision = m.s.revision
+      const newState = structuredClone(m.doc.objects.map(withId))
+      const newCanUndo = m.s.canUndo, newCanRedo = m.s.canRedo, newPath = m.s.path
+      const filesAfter = new Map([...files].map(([path, row]) => [path, row.svg]))
+      const targetId = preState[0]?.id ?? 'missing'
+      function assertUntouched(label) {
+        assert.equal(m.s.aiWriteLock, false, label + ' lock')
+        assert.equal(m.s.generation, newGeneration, label + ' generation')
+        assert.equal(m.s.revision, newRevision, label + ' revision')
+        assert.equal(m.s.canUndo, newCanUndo, label + ' canUndo')
+        assert.equal(m.s.canRedo, newCanRedo, label + ' canRedo')
+        assert.equal(m.s.path, newPath, label + ' path')
+        assert.deepEqual(m.doc.objects.map(withId), newState, label + ' objects')
+        assert.deepEqual(new Map([...files].map(([path, row]) => [path, row.svg])), filesAfter, label + ' files')
+      }
+      const staleJobs = [
+        ['draw', { action: 'draw', objects: [{ type: 'circle', x: 700, y: 500, r: 15 }] }],
+        ['update', { action: 'update', id: targetId, changes: { fill: '#dc2626' } }],
+        ['remove', { action: 'remove', id: targetId }],
+        ['replace', { action: 'replace', ids: [targetId], objects: [{ type: 'circle', x: 710, y: 510, r: 12 }] }],
+        ['undo', { action: 'undo' }],
+        ['redo', { action: 'redo' }],
+        ['save', { action: 'save', path: 'drawings/stale.svg' }],
+        ['view', { action: 'view', dx: 9, dy: -7 }],
+        ['close', { action: 'close' }],
+        ['new', { action: 'new' }],
+        ['open', { action: 'open', path: 'drawings/other.svg' }],
+      ]
+      for (const [name, args] of staleJobs) {
+        trace.push('stale-snapshot:' + name)
+        const stale = await m.run({ turn: oldSnapshot, args })
+        assert.equal(stale.success, undefined, 'stale snapshot ' + name + ' must be rejected')
+        assert.equal(stale.code, 'CANVAS_CHANGED', 'stale snapshot ' + name + ' reason')
+        assertUntouched('snapshot ' + name)
+        trace.push('stale-turn:' + name)
+        const late = await m.run({ turnId: oldTurnId, turn: oldSnapshot, args })
+        assert.equal(late.success, undefined, 'stale turn ' + name + ' must be rejected')
+        assert.equal(late.code, 'WORK_CHANGED', 'stale turn ' + name + ' reason')
+        assertUntouched('turn ' + name)
+      }
+      const later = { id: 'post-' + sample, type: 'circle', x: 300, y: 300, r: 12, stroke: '#222222', fill: '#16a34a', strokeWidth: 4 }
+      drawPen(m, later)
+      assert.equal(m.s.revision, newRevision + 1)
+      assert.equal(m.s.canUndo, true)
+      assert.equal(m.s.canRedo, false)
+      assert.deepEqual(m.doc.objects.map(withId), [...newState, { id: later.id, ...shapeOf(later) }])
+      assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg)
+    })
+  }
+})
+
+test('保存中续画并撤销重做时迟到回执只确认旧快照，新修改和重做不丢', async t => {
+  const { m, calls, files, gateNext, fireTimers } = propertyEnv(t)
+  const hand = (id, x) => drawPen(m, { id, type: 'circle', x, y: 80, r: 10, stroke: '#222222', fill: 'none', strokeWidth: 4 })
+  hand('h-a', 20); hand('h-b', 60); hand('h-c', 100)
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b'])
+  assert.equal(m.s.canRedo, true)
+  const gate = gateNext('save')
+  const saving = m.save()
+  await gate.started
+  assert.equal(m.s.busy, true)
+  const sent = calls.filter(c => c.action === 'save').at(-1)
+  assert.deepEqual(sent.document.objects.map(o => o.id), ['h-a', 'h-b'])
+  const duringSaveRevision = m.s.revision
+  m.redo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canRedo, false)
+  hand('h-d', 140)
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c', 'h-d'])
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canRedo, true)
+  hand('h-e', 180)
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c', 'h-e'])
+  assert.equal(m.s.canRedo, false)
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canRedo, true)
+  const expectedRevision = duringSaveRevision + 5
+  assert.equal(m.s.revision, expectedRevision)
+  gate.release()
+  await saving
+  assert.equal(m.s.busy, false)
+  assert.equal(m.s.dirty, true, 'a late save reply cannot mark newer edits saved')
+  assert.equal(m.s.status, '有新修改未保存')
+  assert.equal(m.s.revision, expectedRevision)
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canUndo, true)
+  assert.equal(m.s.canRedo, true)
+  assert.deepEqual(fromSVG(files.get(m.s.path).svg).objects.map(o => o.id), ['h-a', 'h-b'])
+  assert.equal(m.s.recent[0].thumbnail, files.get(m.s.path).svg)
+  await fireTimers()
+  assert.equal(m.s.dirty, false)
+  assert.equal(m.s.status, '已保存到工作区')
+  assert.equal(calls.filter(c => c.action === 'save').length, 2)
+  assert.deepEqual(fromSVG(files.get(m.s.path).svg).objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canRedo, true)
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b'])
+  assert.equal(m.s.canRedo, true)
+  m.undo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a'])
+  assert.equal(m.s.canUndo, true)
+  assert.equal(m.s.canRedo, true)
+  m.redo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b'])
+  m.redo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c'])
+  assert.equal(m.s.canRedo, true, 'Redo survives saving and the late reply')
+  m.redo()
+  assert.deepEqual(m.doc.objects.map(o => o.id), ['h-a', 'h-b', 'h-c', 'h-e'])
+  assert.equal(m.s.canRedo, false)
+})
+
+test('换作或另存副本后旧快照和旧轮次被拒绝且原文件与新作品不被改动', async t => {
+  for (const kind of ['new', 'open', 'copy']) {
+    const { m, make, files } = propertyEnv(t)
+    const hand = (id, x) => drawPen(m, { id, type: 'circle', x, y: 60, r: 8, stroke: '#222222', fill: '#2563eb', strokeWidth: 4 })
+    hand('h-a', 20); hand('h-b', 60)
+    await m.save('drawings/first.svg')
+    const firstSavedSvg = files.get('drawings/first.svg').svg
+    let otherState = null
+    if (kind === 'open') {
+      const other = make('b')
+      const object = { id: 'other-1', type: 'rect', x: 30, y: 40, width: 50, height: 20, stroke: '#222222', fill: '#f59e0b', strokeWidth: 4 }
+      drawPen(other, object)
+      await other.save('drawings/other.svg')
+      otherState = fromSVG(files.get('drawings/other.svg').svg).objects.map(withId)
+    }
+    const oldGeneration = m.s.generation, oldRevision = m.s.revision
+    const oldSnapshot = m.snapshot()
+    const oldTurnId = 'old-turn'
+    const viewed = await m.run({ turnId: oldTurnId, turn: oldSnapshot, args: { action: 'view', dx: 3, dy: -2 } })
+    assert.equal(viewed.success, true, viewed.error)
+    assert.equal(m.s.aiWriteLock, false)
+    assert.equal(m.s.revision, oldRevision)
+    let preState, preCanRedo
+    if (kind === 'copy') {
+      m.undo()
+      preState = structuredClone(m.doc.objects.map(withId))
+      preCanRedo = true
+      assert.equal(m.s.canRedo, true)
+      assert.equal(m.s.canUndo, true)
+      await m.saveAs('drawings/copy.svg')
+      assert.notEqual(m.s.generation, oldGeneration)
+      assert.equal(m.s.path, 'drawings/copy.svg')
+      assert.equal(m.s.revision, oldRevision + 1)
+      assert.equal(m.s.canRedo, preCanRedo)
+      assert.equal(m.s.dirty, false)
+      assert.deepEqual(m.doc.objects.map(withId), preState)
+      assert.deepEqual(fromSVG(files.get('drawings/copy.svg').svg).objects.map(o => o.id), ['h-a'])
+      assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg)
+    } else if (kind === 'new') {
+      const switched = await m.newDocument()
+      assert.equal(switched, true)
+      assert.notEqual(m.s.generation, oldGeneration)
+      assert.equal(m.s.path, '')
+      assert.equal(m.s.revision, oldRevision + 1)
+      assert.equal(m.s.dirty, false)
+      assert.deepEqual(m.doc.objects, [])
+    } else {
+      const switched = await m.open('drawings/other.svg')
+      assert.equal(switched, true)
+      assert.notEqual(m.s.generation, oldGeneration)
+      assert.equal(m.s.path, 'drawings/other.svg')
+      assert.equal(m.s.revision, oldRevision + 1)
+      assert.equal(m.s.dirty, false)
+      assert.deepEqual(m.doc.objects.map(withId), otherState)
+    }
+    assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg, 'the original stays intact')
+    const newState = structuredClone(m.doc.objects.map(withId))
+    const newGeneration = m.s.generation, newRevision = m.s.revision, newPath = m.s.path
+    const newCanUndo = m.s.canUndo, newCanRedo = m.s.canRedo
+    const filesAfter = new Map([...files].map(([path, row]) => [path, row.svg]))
+    const assertUntouched = label => {
+      assert.equal(m.s.aiWriteLock, false, label + ' lock')
+      assert.equal(m.s.generation, newGeneration, label + ' generation')
+      assert.equal(m.s.revision, newRevision, label + ' revision')
+      assert.equal(m.s.path, newPath, label + ' path')
+      assert.equal(m.s.canUndo, newCanUndo, label + ' canUndo')
+      assert.equal(m.s.canRedo, newCanRedo, label + ' canRedo')
+      assert.deepEqual(m.doc.objects.map(withId), newState, label + ' objects')
+      assert.deepEqual(new Map([...files].map(([path, row]) => [path, row.svg])), filesAfter, label + ' files')
+      assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg, label + ' original')
+    }
+    for (const action of ['draw', 'update', 'remove', 'replace', 'undo', 'redo', 'save', 'view', 'close', 'new', 'open']) {
+      const args = {
+        draw: { action: 'draw', objects: [{ type: 'circle', x: 700, y: 500, r: 15 }] },
+        update: { action: 'update', id: 'h-a', changes: { fill: '#dc2626' } },
+        remove: { action: 'remove', id: 'h-a' },
+        replace: { action: 'replace', ids: ['h-a'], objects: [{ type: 'circle', x: 710, y: 510, r: 12 }] },
+        undo: { action: 'undo' }, redo: { action: 'redo' },
+        save: { action: 'save', path: 'drawings/stale.svg' },
+        view: { action: 'view', dx: 9, dy: -7 }, close: { action: 'close' }, new: { action: 'new' },
+        open: { action: 'open', path: 'drawings/other.svg' },
+      }[action]
+      const stale = await m.run({ turn: oldSnapshot, args })
+      assert.equal(stale.success, undefined, kind + ' stale snapshot ' + action)
+      assert.equal(stale.code, 'CANVAS_CHANGED', kind + ' stale snapshot ' + action + ' reason')
+      const late = await m.run({ turnId: oldTurnId, turn: oldSnapshot, args })
+      assert.equal(late.success, undefined, kind + ' stale turn ' + action)
+      assert.equal(late.code, 'WORK_CHANGED', kind + ' stale turn ' + action + ' reason')
+      assertUntouched(kind + ' ' + action)
+    }
+    const later = { id: 'post-' + kind, type: 'circle', x: 300, y: 300, r: 12, stroke: '#222222', fill: '#16a34a', strokeWidth: 4 }
+    drawPen(m, later)
+    assert.equal(m.s.revision, newRevision + 1)
+    assert.equal(m.s.canUndo, true)
+    assert.equal(m.s.canRedo, false)
+    assert.deepEqual(m.doc.objects.map(withId), [...newState, { id: later.id, ...shapeOf(later) }])
+    assert.equal(files.get('drawings/first.svg').svg, firstSavedSvg)
+  }
 })

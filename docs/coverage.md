@@ -1,6 +1,6 @@
 # 一起画画 · 产品回归覆盖
 
-按 [PRD](PRD.md)、[界面规范](ui-design.md) 和 [验收编号](testing.md) 查找断言。下表省略已有文件的 `.test.mjs` 后缀，DT 编号对应 [product-regression.test.mjs](../product-regression.test.mjs)。按[测试规范](testing.md#环境与运行)准备依赖后，日常运行 `npm.cmd run regression`（Windows；其他平台 `npm run regression`）执行完整工程回归；快速复现可在仓库根目录用 Node.js 24 执行 `node --test product-regression.test.mjs`，也可按名称前缀筛选。打包、入口和构建检查见测试规范；产品体验按[实际操作清单](testing.md#产品体验清单)按需执行，只验受影响部分并核对插件操作、工具结果和渲染，不评价模型理解、笔迹用途判断、构图或主体可辨识度。
+按 [PRD](PRD.md)、[界面规范](ui-design.md) 和 [验收编号](testing.md) 查找断言。下表省略已有文件的 `.test.mjs` 后缀，DT 编号对应 [product-regression.test.mjs](../product-regression.test.mjs)。按[测试规范](testing.md#环境与运行)准备依赖后，日常运行 `npm.cmd run regression`（Windows；其他平台 `npm run regression`）执行完整工程回归；快速复现可在仓库根目录用 Node.js 24 执行 `node --test product-regression.test.mjs`，也可按名称前缀筛选。打包、入口和构建检查见测试规范；种子化属性测试、固定反例和变异样本见下文[属性、固定反例与变异](#属性固定反例与变异)。产品体验按[实际操作清单](testing.md#产品体验清单)按需执行，只验受影响部分并核对插件操作、工具结果和渲染，不评价模型理解、笔迹用途判断、构图或主体可辨识度。
 
 ## 旧包升级
 
@@ -19,6 +19,40 @@
 | 导出（DC-03/04/08） | `model`、`text-box` 解析安全与矢量往返；DT02/04 回读文字、位置、样式、断行和顺序；`ui-controls` 模拟下载及 PNG 画布尺寸；`phase4-host` 无窗口时区分生成与下载；`history` DH-02 核对导出 SVG 不清除重做 | 完整回归要求 Chromium，单跑 `npm test` 时相关分支可能跳过。跨环境像素、字体及下载落地需单独确认 |
 | 通过画布表达创作意图（6，DM-01–03） | `history` 用定位线和替换图形执行两退两进，比对无关对象和 SVG；多笔同色标记一次替换保留同外观、同来源、同批次无关对象的身份、属性与顺序，并核对保存 SVG 的对象顺序；分批替换失败或停止时已完成部分保留、未完成标记仍在，整轮撤销恢复全部标记；缺失目标、非法批次和停止不误删；`state` 检查分组替换层次 | 模型对标记、原作、草稿和歧义的选择仅按需核对工具调用与落盘结果，不把模型区分是否正确作为插件验收；语义与构图不由本表判定 |
 | 撤销与重做（2、6、7，DH-01–05） | DT13 三笔逐步往返、按钮边界、自动保存保留重做、新笔截断。DT02/03/06/14 验证文字和擦除步长、取消与无变化。DT11 整轮与接手分步。DT09/10 和 `history` 覆盖重复、连按、多窗口过期回执及跨入口历史；`history` 核对 DH-02 越界撤销/重做无副作用，保存、观察、导出、视图、非法提交和同值更新每次操作前后内容版本、对象与可撤销/可重做状态不变，仍能重做到 ABC，新增内容才截断；同轮多类修改合一步、手改分步、对话与按钮交替各一步；两个真实客户端共用历史，关闭面板重开/断线重连沿用同一作品历史；新建或打开作品另起独立历史；`ui-controls` 核对 Ctrl/⌘ 撤销与重做快捷键、持锁与输入区隔离 | 自然语言多步工具调用与真实窗口时序按需核对顺序、对象和落盘，不评价意图理解 |
+
+<a id="属性固定反例与变异"></a>
+
+## 属性、固定反例与变异
+
+[`product-regression.test.mjs`](../product-regression.test.mjs) 中三条 `Property ` 用例由 `npm run test:property` 以固定默认种子执行，`TEST_SEED` 可设为十进制 uint32；失败带种子、样本序号和操作轨迹。断言使用独立影子预期，并核对不应变化的对象、历史、版本与文件。
+
+| 用例 | 规模与操作 | 断言要点 |
+| --- | --- | --- |
+| `Property 历史快照、保存与无变化操作保持撤销重做和非目标对象` | 28 样本 × 32 步：手绘、AI 绘制/更新、撤销/重做、保存、自动保存、浏览、无变化提交。 | 对象身份/顺序/属性与历史栈一致；版本、脏标记、可撤销/可重做状态正确；保存与自动保存只写当前快照，浏览、无变化提交和越界往返不截断重做；磁盘 SVG 与独立预期一致。 |
+| `Property 保存中续画与撤销重做在迟到回执下不丢修改且预览文件一致` | 24 样本：保存挂起时随机插入手绘、撤销、重做、浏览或无变化提交后放行。 | 回执只确认保存开始的快照（磁盘与缩略图不变）；期间有效修改仍为未保存并触发后续保存，历史游标、内容及重做不丢。 |
+| `Property 换作与另存副本隔离旧快照和旧轮次且不改动新作品与原文件` | 18 样本：切换前存在活跃旧轮次；新建、打开另一文件或另存副本后，旧快照和旧轮次发送各操作。 | 切换轮换 `generation`；新作品/副本的对象、历史、版本、路径、编辑权和文件不变；旧快照得 `CANVAS_CHANGED`、旧轮次得 `WORK_CHANGED`；原文件不变，新作品可继续手绘。 |
+
+固定反例同时进入常规回归：
+
+- `DT17 late save reply after peer edit cannot overwrite newer state and undo-redo continue`：真实 `replica.mjs` 与 Host 夹具；保存挂起时另一客户端新提交并送达，随后放行旧保存帧，核对较新 `revision`、内容、`dirty`、Host 保存文件以及后续撤销/重做和保存。
+- `保存中续画并撤销重做时迟到回执只确认旧快照，新修改和重做不丢`：保存挂起期间重做/手绘/撤销交错，放行后核对状态、缩略图、文件与自动保存，再验证可撤销到空白并重做到最新快照。
+- `换作或另存副本后旧快照和旧轮次被拒绝且原文件与新作品不被改动`：新建、打开、另存副本三种切换；旧快照与旧轮次的全部代表性请求被拒绝且无副作用，原文件不变，新作品仍可手绘。
+
+边界：属性测试不调用观察/渲染器，未新增覆盖旧轮次在切走后执行 `state`/`read` 的拒绝（旧轮次写入拒绝由 `phase3-turn` 等现有用例核对）；属性与变异样本不启动浏览器、真实宿主或模型，不替代 UI 焦点、快捷键、真实 IndexedDB、外部并发改写或磁盘故障的按需验证。
+
+### 变异清单
+
+[mutations.json](../tests/regression/mutations.json) 含 7 个改变业务行为的非等价单点变异；`npm run test:mutation` 只接受指定顶层用例的断言失败（`ERR_ASSERTION`）为检出，结果写 `.regression/mutation.json`。本仓 CI 在 `pull_request` 和推送到 `main` 时于 `npm run regression` 后运行 `npm run test:mutation`。
+
+| id | 源码 | 错误行为 | 指定用例 |
+| --- | --- | --- | --- |
+| `save-clears-redo` | `state.mjs` | 保存成功后截断重做历史。 | 固定保存反例 |
+| `save-drops-newer-edits` | `state.mjs` | 保存完成把保存期间的新修改标为已保存。 | 固定保存反例 |
+| `redo-does-not-replay` | `state.mjs` | 重做不前进游标、不恢复快照。 | `Property 历史快照…` |
+| `new-edit-keeps-future` | `state.mjs` | 撤销后新编辑不截断旧重做分支。 | `Property 历史快照…` |
+| `work-switch-reuses-generation` | `state.mjs` | 新建/打开沿用旧 `generation`。 | `Property 换作与另存副本…` |
+| `copy-reuses-generation` | `state.mjs` | 另存副本沿用旧 `generation`。 | `Property 换作与另存副本…` |
+| `stale-stream-frame-accepted` | `replica.mjs` | 接受旧序号流帧覆盖较新状态。 | `DT17 …` |
 
 ## UI 章节与界面验收要点
 

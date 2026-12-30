@@ -21,12 +21,22 @@ npm run regression
 
 运行器把跟踪文件和未忽略的新文件复制到临时目录，使用临时数据。不会重写工作区构建产物。检查通过后才可将本次结果作为候选版本的验证依据。
 
+打包核验兼容 npm 11 与 npm 12 的 `npm pack --json` 清单输出：npm 11 的单项结果是数组，npm 12 是按包名索引的单项对象。两种形式都要求对候选包恰好一条记录，并继续核对真实包的身份、文件名、完整性和解包后的导出、资源与注册内容；格式不符或记录不唯一都失败。
+
 | 环节 | 断言 |
 | --- | --- |
 | L0 | 执行 `npm run check`，核对声明、导出和文件。安装锁定依赖，重建并比对 bundle.js、service.mjs、observe.js。 |
 | L1、L2 | 按 `npm test` 的文件范围执行 Node 用例，以结构化事件记录文件、名称、状态与跳过原因。实际调用产品模块的集成用例与单元测试一并统计。 |
 | L2 安装包 | 实际执行 `npm pack`，核对摘要、导出、资源、八语 JSON 键与占位符、补丁。解包后执行客户端注册，核对 ID、工厂与注入声明。核对随包依赖版本。以宿主接口替身加载绘画服务和 Typert 描述符，检查注册、请求和可取消订阅。 |
 | 工具自检 | 运行基线比较反例和 `tests/test_regressions.py`，用合成输入核对场景执行器与中继取证，不启动真实宿主。 |
+
+<a id="属性与变异测试"></a>
+
+### 属性测试与变异测试
+
+`npm run test:property` 在隔离临时目录以固定默认种子运行 [`product-regression.test.mjs`](../product-regression.test.mjs) 中以 `Property ` 开头的顶层用例；设置十进制 uint32 的 `TEST_SEED` 可换一组可复现样本，失败信息包含种子、样本序号、派生种子与操作轨迹。三条属性测试以独立预期核对：保存、撤销/重做、浏览和无变化提交下的历史、非目标对象与保存文件；保存挂起期间续画、撤销或重做时旧快照回执、缩略图、脏标记与后续自动保存；新建、打开、另存副本后旧快照与旧轮次隔离、原文件不变和新作品仍可编辑。快速复现可运行 `node --test --test-name-pattern "^Property " product-regression.test.mjs`。
+
+`npm run test:mutation` 读取 [`tests/regression/mutations.json`](../tests/regression/mutations.json)，在临时副本先跑正常对照，再逐个把 `before` 替换为 `after` 并只运行 `test` 文件中 `name` 指定的顶层用例；仅指定用例以 `ERR_ASSERTION` 失败才算检出，未检出、样本失效或执行错误均返回非零，结果写 `.regression/mutation.json`。清单为非空 UTF-8/LF JSON 数组，每项仅有六个字符串字段 `id`、`file`、`before`、`after`、`test`、`name`（`before` 在源内唯一，`name` 精确匹配单个完整顶层用例）。当前 7 个非等价单点变异见[产品回归覆盖](coverage.md)的变异清单。本仓 CI 在 `pull_request` 和推送到 `main` 时先运行 `npm run regression`，再运行 `npm run test:mutation`。属性与变异样本是模型、Host 和副本层的确定性检查，不替代浏览器、真实宿主或模型的按需验证。
 
 单独核对中继的用量和进展识别可运行 `python -B testkit/test_model.py`。该命令模拟上游响应，结果不计入工程回归基线。
 
