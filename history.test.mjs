@@ -518,7 +518,8 @@ test('same file, same bytes and only ctime changed: save against refreshed versi
  const ctx={workspaceFiles:{scopeOf:async sessionId=>({sessionId,roots:[{host:{kind:'local'},rootDir:'/test'}]})},fs:{
   resolve:p=>p,contains:()=>true,readBytes:async()=>Buffer.from(text),
   stat:async()=>version?{version,size:Buffer.byteLength(text),type:'file'}:undefined,
-  writeText:async(file,svg,expected)=>{
+  writeText:async(file,svg,{createMode,expected})=>{
+   assert.equal(createMode,0o644)
    guard=expected
    text=svg
    version=stat(guard.kind==='createIfAbsent'?1:3)

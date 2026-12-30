@@ -3,13 +3,14 @@ level: L3
 title: standard 预设用绘画代码观察和局部修改
 plugins: [drawing]
 covers: [P02]
-preset: 标准模式
+preset: 传统模式
 steps:
   - say: 查看当前画布的摘要。
     script:
       - {tool: drawing_canvas, args: {action: state}}
     expect:
       offered: [drawing_canvas, drawing_run_code]
+      not_offered: [run_code]
       tools:
         - {name: drawing_canvas, args: {action: state}, result_contains: ['"width"', '"version"']}
       ui:

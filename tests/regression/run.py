@@ -116,8 +116,13 @@ def run(temp, report, args):
     if any(report["steps"].values()):
         raise RuntimeError("Failed test process, see report")
 
-    packed = json.loads(step("L2 npm pack", NPM, "pack", "--ignore-scripts", "--json",
-                             "--pack-destination", temp, capture=True))[0]
+    output = step("L2 npm pack", NPM, "pack", "--ignore-scripts", "--json",
+                  "--pack-destination", temp, capture=True)
+    result = json.loads(output)
+    # npm 12 emits an object keyed by package name; retain the list form too.
+    packed = result[0] if isinstance(result, list) else result[PACKAGE]
+    if (packed["name"], packed["version"]) != (PACKAGE, pkg["version"]):
+        raise ValueError("Unexpected npm pack identity")
     report["packageIntegrity"] = packed["integrity"]
     tarball = temp / packed["filename"]
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball.read_bytes()).digest()).decode()

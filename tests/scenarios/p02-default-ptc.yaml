@@ -1,0 +1,81 @@
+id: drawing-P02-default-ptc
+level: L3
+title: 默认智能体模式通过原生 run_code 分轮绘画、撤销和重做
+plugins: [drawing]
+covers: [P02]
+steps:
+  - say: 查看画布，画一个绿色圆形和黄色矩形。
+    script:
+      - tool: run_code
+        args:
+          description: Inspect canvas and add two shapes
+          code: |
+            const initial = await tools.drawing_canvas({action:'state'});
+            inspect(JSON.stringify({width:initial.width,version:initial.version}));
+            const drawn = await tools.drawing_canvas({action:'draw',objects:[
+              {type:'circle', x:240, y:220, r:64, fill:'#00aa00', stroke:'none', strokeWidth:0},
+              {type:'rect', x:460, y:176, width:150, height:90, fill:'#ffcc00', stroke:'none', strokeWidth:0}
+            ]});
+            inspect(JSON.stringify(drawn));
+            inspect(JSON.stringify((await tools.drawing_canvas({action:'read',full:true})).objects));
+    expect:
+      offered: [run_code]
+      not_offered: [drawing_canvas, drawing_run_code]
+      canvas: [{objects: 2, types: {circle: 1, rect: 1}, fills: ['#00aa00', '#ffcc00']}]
+      tools:
+        - {name: run_code, result_contains: ['width', 'version', 'changedIds', '"type":"circle"', '"type":"rect"', '#00aa00', '#ffcc00']}
+  - say: 把绿色圆形改为红色。
+    script:
+      - tool: run_code
+        args:
+          description: Read and recolor the green circle
+          code: |
+            const current = await tools.drawing_canvas({action:'read',full:true});
+            const circle = current.objects.find(o=>o.type==='circle');
+            inspect(JSON.stringify(await tools.drawing_canvas({action:'update',id:circle.id,changes:{fill:'#e11d48'}})));
+            inspect(JSON.stringify((await tools.drawing_canvas({action:'read',full:true})).objects));
+    expect:
+      tools: [{name: run_code, result_contains: ['"success":true', '#e11d48', '#ffcc00']}]
+      canvas: [{objects: 2, types: {circle: 1, rect: 1}, fills: ['#e11d48', '#ffcc00']}]
+  - do: [{capture_canvas: red_pair}]
+    expect: {exact_capture: red_pair}
+  - say: 尝试添加一组含非法尺寸的图形，失败就停下。
+    script:
+      - tool: run_code
+        args:
+          description: Verify invalid batch leaves both originals intact
+          code: |
+            inspect(JSON.stringify(await tools.drawing_canvas({action:'draw',objects:[
+              {type:'circle',x:750,y:200,r:24,fill:'#123456'},
+              {type:'rect',x:750,y:240,width:-1,height:24,fill:'#abcdef'}
+            ]})));
+    expect:
+      allow_tool_errors: true
+      tools: [{name: run_code, result_contains: ['error', 'INVALID_OBJECT'] }]
+      exact_capture: red_pair
+  - say: 撤销上轮改色。
+    script:
+      - tool: run_code
+        args: {description: Undo the recoloring, code: 'inspect(JSON.stringify(await tools.drawing_canvas({action:"undo"})))'}
+    expect:
+      tools: [{name: run_code, result_contains: ['"success":true']}]
+      canvas: [{objects: 2, fills: ['#00aa00', '#ffcc00']}]
+  - do:
+      - {click: {role: button, name: 撤销 Ctrl, exact: false}}
+    expect:
+      canvas: [{objects: 0}]
+  - do:
+      - {click: {role: button, name: 重做 Ctrl, exact: false}}
+    expect:
+      canvas: [{objects: 2, fills: ['#00aa00', '#ffcc00']}]
+  - say: 重做改色。
+    script:
+      - tool: run_code
+        args: {description: Redo the recoloring, code: 'inspect(JSON.stringify(await tools.drawing_canvas({action:"redo"})))'}
+    expect:
+      tools: [{name: run_code, result_contains: ['"success":true']}]
+      exact_capture: red_pair
+  - say: 讨论月亮配色，不改动画面。
+    expect:
+      no_tools: true
+      exact_capture: red_pair
