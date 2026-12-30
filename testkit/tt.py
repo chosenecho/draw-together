@@ -14,10 +14,7 @@ import scenario
 def check(_args):
     cfg = config.load()
     runtime.ensure(cfg)
-    return script(
-        [str(runtime.node_bin(cfg)), str(config.KIT / "check_plugin.mjs"), str(config.ROOT)],
-        runtime.node_env(cfg),
-    )
+    return script([str(runtime.node_bin(cfg)), str(config.KIT / "check_plugin.mjs"), str(config.ROOT)], runtime.node_env(cfg))
 
 
 def script(args, env):
@@ -38,23 +35,27 @@ def test(args):
     status = 0
     for case in cases:
         if args.preset:
-            if args.level != 'L4':
-                raise SystemExit('--preset is for live L4 scenarios only')
-            case['preset'] = {'standard':'标准模式', 'ptc':'PTC 模式'}[args.preset]
+            if 'preset' in case:
+                raise SystemExit('--preset cannot override a scenario\'s explicit mode')
+            case['preset'] = {'standard':'传统模式', 'ptc':'智能体模式'}[args.preset]
         result = scenario.Session(cfg, args.level, case, out / case["id"]).run()
         print(json.dumps(result, ensure_ascii=False))
         status |= result.get("status") != "pass"
     return int(status)
 
 
-parser = argparse.ArgumentParser(description=__doc__)
-commands = parser.add_subparsers(dest="command", required=True)
-commands.add_parser("check")
-run = commands.add_parser("test")
-run.add_argument("--level", default="L3")
-run.add_argument("--case")
-run.add_argument("--preset", choices=["standard", "ptc"])
-run.add_argument("--out", type=Path)
-args = parser.parse_args()
-result = {"check": check, "test": test}[args.command](args)
-sys.exit(result)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check")
+    run = commands.add_parser("test")
+    run.add_argument("--level", default="L3")
+    run.add_argument("--case")
+    run.add_argument("--preset", choices=["standard", "ptc"])
+    run.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    return {"check": check, "test": test}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

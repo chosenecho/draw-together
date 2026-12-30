@@ -1,4 +1,5 @@
 """Negative controls for the real host scenario runner. No network or DSH needed."""
+import io
 import json
 import sys
 import unittest
@@ -14,6 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'testkit'))
 import scenario
+import host
 
 CASES = ROOT / 'tests' / 'scenarios'
 
@@ -53,6 +55,131 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(case['level'], 'L4')
             self.assertNotIn('allowed_tools', case)
             self.assertFalse(any('script' in step for step in case['steps']))
+
+    def test_default_host_leaves_only_ptc_available(self):
+        cfg = {'model': {'context_window': 1000000, 'max_tokens': 131072}}
+        for case in ({}, {'preset': 'default'}):
+            with TemporaryDirectory() as tmp:
+                h = host.Host(cfg, tmp, [], 'http://127.0.0.1:1', [])
+                with patch.object(host, 'runtime') as runtime, patch.object(host, 'link_dir'), \
+                        patch.object(host, 'pack', return_value={'integrity': 'synthetic'}):
+                    runtime.dsh_dir.return_value = Path(tmp)
+                    repo = Path(tmp) / 'test-drawing'
+                    repo.mkdir()
+                    (repo / 'package.json').write_text(
+                        json.dumps({'name': 'dsh-drawing-together', 'version': 'test'}), encoding='utf8')
+                    with patch.object(host, 'plugin_repo', return_value=repo):
+                        h.prepare()
+                rows = yaml.safe_load((h.profile / 'cordis.patch.yml').read_text(encoding='utf8'))
+                self.assertNotIn('agent-preset-registry', [row['id'] for row in rows], case)
+                self.assertIn({'id': 'ui-settings-general', 'config': {'welcomeNoticeVersion': '2026-09-28.1'}}, rows)
+                self.assertEqual(h.preset, 'ptc (默认)')
+
+    def test_explicit_host_preset_and_cli_override(self):
+        for name, key in (('传统模式', 'standard'), ('智能体模式', 'ptc')):
+            config = {'scenario': {'preset': name}}
+            h = host.Host.__new__(host.Host)
+            h.cfg = config
+            self.assertEqual(h.profile_preset(), 'default: ' + key)
+            with TemporaryDirectory() as tmp:
+                h.prepare = host.Host.prepare.__get__(h)
+                h.dir, h.home = Path(tmp), Path(tmp) / 'home'
+                h.work, h.profile, h.tmp = h.home / 'w', h.home / 'p', Path(tmp) / 'tmp'
+                h.plugins, h.builds, h.installed = [], {}, {}
+                h.fixtures = []
+                h.model_url = 'http://127.0.0.1:1/v1'
+                h.cfg = {'scenario': config['scenario'], 'model': {'context_window': 1, 'max_tokens': 1}}
+                with patch.object(host, 'runtime'), patch.object(host, 'link_dir'), \
+                        patch.object(host, 'pack', return_value={'integrity': 'synthetic'}):
+                    host.runtime.dsh_dir.return_value = Path(tmp)
+                    repo = Path(tmp) / 'test-drawing'
+                    repo.mkdir()
+                    (repo / 'package.json').write_text(json.dumps({'name': 'dsh-drawing-together', 'version': 'test'}), encoding='utf8')
+                    with patch.object(host, 'plugin_repo', return_value=repo):
+                        h.prepare()
+                rows = yaml.safe_load((h.profile / 'cordis.patch.yml').read_text(encoding='utf8'))
+                registry = next(row for row in rows if row['id'] == 'agent-preset-registry')
+                self.assertEqual(registry['config'], {'default': key, 'legacyEnabled': True})
+        h = host.Host.__new__(host.Host)
+        h.cfg = {'scenario': {'preset': 'unregistered'}}
+        with self.assertRaisesRegex(ValueError, 'unknown Alpha preset'):
+            h.profile_preset()
+        import tt
+        for level in ('L3', 'L4'):
+            with self.subTest(level=level), patch.object(tt, 'config') as config, \
+                    patch.object(tt, 'runtime'), patch.object(tt, 'scenario') as scenarios:
+                cfg = {}
+                config.load.return_value = cfg
+                case = {'id': 'synthetic', 'steps': []}
+                scenarios.load.return_value = [case]
+                seen = []
+                scenario_result = {'status': 'pass'}
+                with patch.object(tt, 'Path', return_value=Path('test-out')), patch.object(tt.scenario, 'Session') as session:
+                    session.return_value.run.side_effect = lambda *_: seen.append(case.copy()) or scenario_result
+                    args = SimpleNamespace(level=level, case=None, preset='ptc', out='test-out')
+                    with patch('builtins.print'):
+                        case.pop('preset', None)
+                        self.assertEqual(tt.test(args), 0)
+                        self.assertEqual(seen[0]['preset'], '智能体模式')
+                        self.assertNotIn('preset', scenario.load(CASES, case='drawing-P02-default-ptc')[0])
+                        with self.assertRaises(SystemExit):
+                            case['preset'] = '传统模式'
+                            tt.test(args)
+
+    def test_default_selector_does_not_make_a_choice(self):
+        s = scenario.Session({}, 'L3', {}, ROOT)
+        with patch.object(scenario, 'expect') as check:
+            s._select_preset(MagicMock())
+        check.return_value.to_have_count.assert_called_once_with(0, timeout=5000)
+        check.return_value.to_be_visible.assert_not_called()
+        s._select_preset(MagicMock(), keep_preset=True)
+        self.assertEqual(check.return_value.to_have_count.call_count, 1)
+        with self.assertRaisesRegex(scenario.StepFailed, 'unknown Alpha preset'):
+            scenario.Session({}, 'L3', {'preset': '传统'}, ROOT)._select_preset(MagicMock())
+
+    def test_unexpected_tool_and_nested_error_are_rejected(self):
+        from model import canvas_result
+        for raw in ['done', '{}', '{"canvas":null}', '{"canvas":{"error":{"code":"INVALID_OBJECT"}}}\nHost notice']:
+            with self.assertRaises(scenario.StepFailed):
+                self.check({}, calls=[dict(name='drawing_canvas', args={}, result=canvas_result(raw))])
+        self.assertEqual(canvas_result('{"canvas":{"success":true}}\nHost notice'), '{"success":true}')
+        with self.assertRaisesRegex(scenario.StepFailed, 'unexpectedly offered'):
+            self.check({'not_offered': ['drawing_run_code']},
+                       offered={1: {'run_code', 'drawing_run_code'}})
+        self.check({'not_offered': ['drawing_run_code']}, calls=[{'name': 'drawing_run_code', 'args': {}, 'result': '{}'}])
+        with self.assertRaises(scenario.StepFailed):
+            self.check({}, calls=[{'name': 'run_code', 'args': {}, 'result': '{"error":[{"code":"INVALID_OBJECTS"}]}'}])
+        self.check({'allow_tool_errors': True, 'tools': [{'name': 'run_code', 'args': {'other': 'x'}, 'result_contains': ['error']}]},
+                   calls=[{'name': 'run_code', 'args': {'other': 'x'}, 'result': '{"error":[{"code":"INVALID_OBJECTS"}]}'}])
+
+    def test_alpha_web_launch_uses_the_named_profile(self):
+        with TemporaryDirectory() as tmp:
+            h = host.Host({'runtime': {'cache': tmp}, 'host': {'first_port': 19056, 'startup_seconds': 5}},
+                          Path(tmp) / 'evidence', [], 'http://127.0.0.1:1', [])
+            h.proc = MagicMock(pid=1)
+            h.dir.mkdir(parents=True)
+            with patch.object(host.runtime, 'ensure'), patch.object(host.runtime, 'node_env', return_value={}), \
+                    patch.object(host.runtime, 'node_bin', return_value='synthetic-node'), \
+                    patch.object(host.runtime, 'dsh_bin', return_value='synthetic-dsh'), \
+                    patch.object(host, 'free_port', return_value=19056):
+                def boot(*args, **kwargs):
+                    kwargs['stdout'].write('http://127.0.0.1:19056/?token=synthetic\n')
+                    kwargs['stdout'].flush()
+                    return h.proc
+                with patch.object(host.subprocess, 'Popen', side_effect=boot) as launch:
+                    try:
+                        result = h.start()
+                        args = launch.call_args.args[0]
+                    finally:
+                        h.proc = None
+                        h.log_handle.close()
+                    self.assertTrue(result.startswith('http://127.0.0.1:19056/'))
+                    self.assertEqual(args[args.index('synthetic-dsh') + 1:args.index('synthetic-dsh') + 3], ['--profile', 'web'])
+                    self.assertNotIn('web', args[args.index('synthetic-dsh') + 3:])
+
+    def test_invalid_locator_does_not_evade_default_selector(self):
+        with self.assertRaisesRegex(scenario.StepFailed, 'locator requires'):
+            scenario.role_locator(MagicMock(), {'name': '旧模式选择器'})
 
     def test_red_outline_and_marker_checks(self):
         guide = {'id':'g', 'type':'path', 'stroke':'#2463eb'}
@@ -142,7 +269,8 @@ class ScenarioTests(unittest.TestCase):
         model.snapshots = {1: [{'step': 99}]}
         model.calls = [dict(turn=1, id='old', name='previous', result='previous')]
         if requests:
-            model.snapshots[2] = [dict(step=i + 1, tools=['drawing_canvas'], views=[], system={})
+            model.offered[2] = {'run_code'}
+            model.snapshots[2] = [dict(step=i + 1, tools=['run_code'], views=[], system={})
                                   for i in range(requests)]
         if call:
             model.calls.append(dict(turn=2, id='synthetic-id', name='drawing_canvas',
@@ -151,9 +279,11 @@ class ScenarioTests(unittest.TestCase):
         button = page.get_by_role.return_value
         button.count.return_value = 1
         button.first.is_visible.return_value = visible
+        editor = MagicMock()
         page.locator.return_value.all_inner_texts.return_value = []
+        page.locator.return_value.last = editor
         if not requests:
-            button.fill.side_effect = RuntimeError('editor unavailable')
+            editor.fill.side_effect = RuntimeError('editor unavailable')
         session = scenario.Session({}, 'L3', {}, ROOT)
         with patch.object(scenario.time, 'monotonic', side_effect=[0, 0, 1, 91, 91]):
             record = session._step(page, None, model, 3, {'say': 'test', **step})
@@ -178,8 +308,9 @@ class ScenarioTests(unittest.TestCase):
 
     def run_with_screenshot_error(self, *, visible=False, requests=2, **step):
         model = MagicMock(turn=1, finished={1}, errors=[], offered={}, usage={}, usage_unknown=False)
+        model.offered = {1: {'drawing_canvas'}}
         model.snapshots = {1: [{'step': i + 1} for i in range(requests)]}
-        model.turn_calls.return_value = [dict(name='drawing_canvas', result='{}')] if requests else []
+        model.turn_calls.return_value = [dict(name='drawing_canvas', args={}, result='{}')] if requests else []
         page = MagicMock()
         page.get_by_role.return_value.first.is_visible.return_value = visible
         page.locator.return_value.all_inner_texts.return_value = []
@@ -188,8 +319,10 @@ class ScenarioTests(unittest.TestCase):
         cfg = {'runtime': {'dsh': '0.4.0-rc.1'}, 'host': {'locale': 'zh-CN'}}
         with TemporaryDirectory() as tmp, patch.object(scenario, 'ModelServer', return_value=model), \
                 patch.object(scenario, 'Host') as host, patch.object(scenario, 'sync_playwright') as pw, \
-                patch.object(scenario.Session, '_open'), patch.object(scenario, 'time') as clock:
+                patch.object(scenario.Session, '_open'), patch.object(scenario, 'time') as clock, \
+                patch.object(scenario.Session, '_select_preset'):
             host.return_value.builds = []
+            host.return_value.preset = 'ptc (默认)'
             browser = pw.return_value.__enter__.return_value.chromium.launch.return_value
             browser.new_context.return_value.new_page.return_value = page
             clock.monotonic.side_effect = [0, 0, 0, 0, 1, 91, 91]
@@ -258,10 +391,10 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(skipped['tool_calls'], [])
         self.assertNotIn('requests', skipped)
 
-    def check(self, want, answer='', objects=(), calls=None, captures=None):
+    def check(self, want, answer='', objects=(), calls=None, captures=None, offered=None):
         page = MagicMock()
         page.locator.return_value.inner_text.return_value = answer
-        model = SimpleNamespace(turn=1, offered={}, last_reply=answer)
+        model = SimpleNamespace(turn=1, offered=offered or {}, last_reply=answer)
         s = scenario.Session({}, 'L4', {}, ROOT)
         s.captures = captures or {}
         s._canvas_objects = lambda _: list(objects)
@@ -300,6 +433,7 @@ class RelayObservationTests(unittest.TestCase):
         page = MagicMock()
         page.get_by_role.return_value.count.return_value = 0
         page.locator.return_value.all_inner_texts.return_value = []
+        page.locator.return_value.last = page.get_by_role.return_value
         reply = dict(role=role, tool_call_id=reply_id, content='synthetic-result')
         received, recorded, release = Event(), Event(), Event()
         record, attach = server._record, server._attach_results

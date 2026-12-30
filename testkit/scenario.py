@@ -26,7 +26,7 @@ class Unverified(Exception):
 
 
 def validate_conditions(want):
-    allowed = set(('system_counts each_offered initial_views tools no_tools offered allow_tool_errors '
+    allowed = set(('system_counts each_offered initial_views tools no_tools offered not_offered allow_tool_errors '
                    'ui files unchanged live_reply_patterns reply_contains canvas captures_unchanged captures_removed exact_capture enlarged_red review_visual').split())
     if unknown := set(want) - allowed:
         raise StepFailed(f'unknown expectation: {sorted(unknown)}')
@@ -113,6 +113,8 @@ def role_locator(page, spec):
         return base.get_by_label(spec['label'], exact=exact)
     if 'text' in spec:
         return base.get_by_text(spec['text'], exact=exact)
+    if 'role' not in spec:
+        raise StepFailed(f'locator requires role, label or text: {spec}')
     return base.get_by_role(spec['role'], name=spec['name'], exact=exact)
 
 
@@ -121,6 +123,7 @@ class Session:
         self.cfg, self.level, self.scenario, self.out = cfg, level, scenario, out
         self.mode = 'scripted' if level == 'L3' else 'relay'
         self.captures = {}
+        self.preset = 'ptc (默认)'
 
     def run(self):
         sc = self.scenario
@@ -133,11 +136,12 @@ class Session:
         self.out.mkdir(parents=True, exist_ok=False)
         result['evidence'] = str(self.out)
         result['scenario_sha256'] = digest(sc['file'])
-        model = ModelServer(self.cfg, self.mode)
-        model.allowed_tools = set(sc['allowed_tools']) if self.mode == 'scripted' and 'allowed_tools' in sc else None
-        host = Host(self.cfg, self.out / 'host', sc['plugins'], model.base_url, sc.get('fixtures', []))
+        model = ModelServer({**self.cfg, 'preset': sc.get('preset')}, self.mode)
+        self.preset = 'ptc (默认)'
+        host = Host({**self.cfg, 'scenario': sc}, self.out / 'host', sc['plugins'], model.base_url, sc.get('fixtures', []))
         try:
             host.prepare()
+            self.preset = host.preset
             host.start()
             result['builds'] = host.builds
             with sync_playwright() as pw:
@@ -181,13 +185,15 @@ class Session:
                 result['usage_unknown'] = True
         result['models'] = sorted(model.models)
         result['model_errors'] = list(model.errors)
+        # Report the host configuration actually selected, including failed starts.
+        result['preset'] = self.preset + (' (界面已显式选择)' if sc.get('preset', 'default') != 'default' else ' (界面无选择器)')
         (self.out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')
         return result
 
     def _open(self, page, host):
         page.goto(host.url, wait_until='domcontentloaded')
         notice = page.get_by_role('button', name='继续', exact=True)
-        workspace = page.get_by_role('button', name='选择工作区')
+        workspace = page.get_by_role('button', name='选择工作区').filter(has_text='默认工作区').first
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
@@ -196,7 +202,7 @@ class Session:
             except PlaywrightTimeoutError:
                 pass
             try:
-                if workspace.count() and '默认工作区' in (workspace.first.inner_text(timeout=1000) or ''):
+                if workspace.count() and workspace.is_visible(timeout=1000):
                     break
             except PlaywrightTimeoutError:
                 pass
@@ -205,12 +211,18 @@ class Session:
             raise StepFailed('host page did not reach a session with the default workspace')
         self._select_preset(page)
 
-    def _select_preset(self, page):
-        preset = self.scenario.get('preset')
-        if preset:
-            page.get_by_role('button', name='标准模式').first.click()
-            page.get_by_role('menuitem', name=re.compile(re.escape(preset))).first.click()
-            expect(page.get_by_role('button', name=re.compile(re.escape(preset.split(' · ')[0])))).to_be_visible(timeout=5000)
+    def _select_preset(self, page, keep_preset=False):
+        mode = self.scenario.get('preset', 'default')
+        if mode == 'default':
+            if not keep_preset:
+                expect(page.get_by_role('button', name=re.compile('^(?:传统模式|智能体模式)$'))).to_have_count(0, timeout=5000)
+            return
+        if mode not in ('传统模式', '智能体模式'):
+            raise StepFailed(f'unknown Alpha preset: {mode}')
+        trigger = page.get_by_role('button', name=re.compile('^(?:传统模式|智能体模式)$')).first
+        trigger.click()
+        page.get_by_role('menuitem', name=re.compile(re.escape(mode))).first.click()
+        expect(page.get_by_role('button', name=re.compile(re.escape(mode)))).to_be_visible(timeout=5000)
 
     def _step(self, page, host, model, index, step):
         start = time.monotonic()
@@ -267,7 +279,7 @@ class Session:
         return record
 
     def _say(self, page, host, model, text, interrupts=()):
-        editor = page.get_by_role('textbox', name=re.compile('描述你想要构建|发消息或创建任务'))
+        editor = page.locator('[data-composer-card] [contenteditable=true]:visible').last
         editor.fill(text)
         page.get_by_role('button', name='发送消息', exact=True).click()
         send = page.get_by_role('button', name='发送消息', exact=True)
@@ -416,9 +428,9 @@ class Session:
         elif 'new_session' in action:
             if action['new_session'] is not True:
                 raise StepFailed('new_session action must be true')
-            page.get_by_role('button', name=re.compile('新建会话|New Session|New session')).first.click()
-            expect(page.get_by_role('textbox', name=re.compile('描述你想要构建'))).to_be_visible()
-            self._select_preset(page)
+            page.get_by_role('button', name=re.compile('新建?会话|New Session|New session')).first.click()
+            expect(page.locator('[data-composer-card] [contenteditable=true]:visible').last).to_be_visible()
+            self._select_preset(page, keep_preset=True)
         elif 'fill' in action:
             role_locator(page, action['fill']).first.fill(str(action['fill']['value']))
         elif 'write_file' in action:
@@ -474,9 +486,24 @@ class Session:
             if missing:
                 seen = [(c['name'], c['args']) for c in calls]
                 raise StepFailed(f'expected tool evidence {missing}; saw {seen}')
-        missing = set(want.get('offered', [])) - model.offered.get(model.turn, set())
+        offered = model.offered.get(model.turn, set())
+        expected_tools = set(want.get('offered', []))
+        if self.level == 'L3':
+            allowed = self.scenario.get('allowed_tools')
+            if allowed is not None and any(c['name'] not in allowed for c in calls):
+                raise StepFailed('unexpected inner tool')
+            if self.scenario.get('preset') != '传统模式' and (calls or expected_tools):
+                if offered != {'run_code'}:
+                    raise StepFailed(f'expected only run_code, got {sorted(offered)}')
+                if 'drawing_canvas' in expected_tools:
+                    expected_tools.remove('drawing_canvas')
+                    expected_tools.add('run_code')
+        missing = expected_tools - offered
         if missing:
             raise StepFailed(f'tools not offered to the model: {sorted(missing)}')
+        excluded = set(want.get('not_offered', [])) & offered
+        if excluded:
+            raise StepFailed(f'tools unexpectedly offered to the model: {sorted(excluded)}')
         if want.get('no_tools') and calls:
             raise StepFailed(f'expected no tool call; saw {[c["name"] for c in calls]}')
         for call in calls:
@@ -484,7 +511,7 @@ class Session:
             if not raw or not raw.strip():
                 raise StepFailed(f'missing result for {call["name"]}')
             try:
-                parsed = json.loads(raw)
+                parsed, _ = json.JSONDecoder().raw_decode(raw.lstrip())
             except ValueError:
                 parsed = None
             error = (isinstance(parsed, dict) and
@@ -492,7 +519,7 @@ class Session:
             if error or re.match(r'(?i)^\s*(?:error|错误)[:：]', raw):
                 expected = any(rule.get('result_contains') and not match_in_order([rule], [call])
                                and any(x in str(rule['result_contains']) for x in
-                                       ('error', 'TURN_STOPPED', 'CANVAS_CHANGED'))
+                                       ('error', 'TURN_STOPPED', 'CANVAS_CHANGED', 'UNKNOWN_TOOL'))
                                for rule in want.get('tools', []))
                 if not (want.get('allow_tool_errors') and (expected or
                         (self.level == 'L4' and call['args'].get('action') == 'navigate'))):

@@ -12,6 +12,8 @@
 
 本目录 `docs/` 维护产品、实现与验收约定。仓库根目录放客户端、Host 绘画服务、矢量模型和构建产物，具体分工见[模块职责与调用路径](architecture.md#模块职责与调用路径)。`locale/` 存放八语资源，`icons/` 存放插件图标。
 
+Alpha 候选验证的宿主为 DSH `0.4.1-alpha.1`，模式名及接口沿用这个精确版本，不替代正式版支持范围。绘图模式沿用宿主 `standard` 与 `ptc`，Alpha 界面分别显示「传统模式」「智能体模式」：前者用 `drawing_canvas`、`drawing_run_code`，后者由原生 `run_code` 调用 `drawing_canvas`。保存入口和回归写法见[架构设计](architecture.md#绘画工具与代码执行)及[测试与验收](testing.md#工程回归--l0l2)。
+
 ## 验证
 
 按[测试与验收](testing.md)配置环境、运行日常工程回归、比较基线，并按操作清单执行产品体验验证。用[产品回归覆盖](coverage.md)从需求定位断言、反例及待另验项。

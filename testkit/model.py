@@ -19,6 +19,18 @@ MODEL_ID = 'tt-model'
 FINAL_TEXT = '好的，已完成。'
 
 
+def canvas_result(text):
+    # The host may append its sandbox notice after the inspected JSON.
+    try:
+        envelope, _ = json.JSONDecoder().raw_decode(text.lstrip())
+        result = envelope.get('canvas') if isinstance(envelope, dict) else None
+        if isinstance(result, dict) and (result.get('success') is True or result.get('error')):
+            return json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+    except ValueError:
+        pass
+    return 'Error: missing canvas result: ' + text[:240]
+
+
 def _has_output(delta):
     values = [delta.get(k) for k in ('reasoning_content', 'reasoning', 'content')]
     for call in delta.get('tool_calls') or []:
@@ -103,6 +115,9 @@ class ModelServer:
                 if call['turn'] == self.turn and call['result'] is None:
                     advanced = True
                 call['result'] = str(content) if content is not None else ''
+                if call.get('transport') == 'run_code':
+                    call['program_result'] = call['result']
+                    call['result'] = canvas_result(call['program_result'])
         return advanced
 
     def _handle(self, h):
@@ -201,7 +216,8 @@ class ModelServer:
             time.sleep(step.get('interval_ms', 1000) / 1000)
         elif step and step.get('delay_ms'):
             time.sleep(step['delay_ms'] / 1000)
-        if step and step['tool'] not in body['_offered']:
+        nested = step and step['tool'] == 'drawing_canvas' and self.cfg.get('preset') != '传统模式'
+        if step and ('run_code' if nested else step['tool']) not in body['_offered']:
             self.errors.append(f'scripted tool {step["tool"]} not offered by host')
             step = None
         if step:
@@ -213,9 +229,15 @@ class ModelServer:
             if step.get('hold'):
                 if not self.release_tool.wait(12):
                     self.errors.append('held model call timed out')
+            name, args = call['name'], call['args']
+            if nested:
+                call['transport'] = name = 'run_code'
+                args = {'description': 'Verify canvas action ' + args['action'],
+                        'code': 'inspect(JSON.stringify({canvas:await tools.drawing_canvas(' +
+                                json.dumps(args, ensure_ascii=False) + ')}))'}
             delta = {'role': 'assistant', 'content': None, 'tool_calls': [{
                 'index': 0, 'id': call['id'], 'type': 'function',
-                'function': {'name': call['name'], 'arguments': json.dumps(call['args'], ensure_ascii=False)}}]}
+                'function': {'name': name, 'arguments': json.dumps(args, ensure_ascii=False)}}]}
             finish = 'tool_calls'
         else:
             delta, finish = {'role': 'assistant', 'content': FINAL_TEXT}, 'stop'
