@@ -141,10 +141,20 @@ function workspace() {
       return { type: 'file', size: entry.bytes.length, version: entry.version }
     },
     async readBytes(name) { return entries.get(name).bytes },
-    async writeText(name, svg, condition) {
-      writes.push({ name, condition })
+    async writeText(name, svg, options) {
+      writes.push({ name, options })
+      if (options.createMode !== 0o644) throw new Error('not 0o644')
+      if (!options.expected && options.kind) throw Error('FS_INVALID_ARGUMENT')
+      if (Object.keys(options).some(key => !['createMode', 'expected'].includes(key))) throw new Error('FS_INVALID_ARGUMENT')
+      const condition = options.expected
+      if (!condition?.kind) throw new Error('FS_INVALID_ARGUMENT')
+      if (condition.kind === 'createIfAbsent' && Object.keys(condition).length !== 1) throw new Error('FS_INVALID_ARGUMENT')
+      if (condition.kind === 'replaceIfVersion' && (typeof condition.version !== 'string' || Object.keys(condition).length !== 2)) throw new Error('FS_INVALID_ARGUMENT')
       const current = entries.get(name)
-      if (condition.kind === 'createIfAbsent' ? current : !current || current.version !== condition.version) {
+      if (condition.kind === 'createIfAbsent' && current) {
+        throw new Error('concurrent write')
+      }
+      if (condition.kind === 'replaceIfVersion' && (!current || current.version !== condition.version)) {
         throw new Error('concurrent write')
       }
       const version = 'v' + ++revision
@@ -153,7 +163,7 @@ function workspace() {
     }
   }
   const ctx = { fs, workspaceFiles: { scopeOf: async sid => sid === 's' ? { sessionId: sid, roots: [{ host: { kind: 'local' }, rootDir: '/work' }] } : null } }
-  return { fs, entries, writes,
+  return { fs, entries, writes, write: (name, svg, options) => fs.writeText(name, svg, options),
     save: (doc, version, name = file) => writeDrawing(ctx, 's', name, doc, version),
     open: (name = file) => readDrawing(ctx, 's', name) }
 }
@@ -170,8 +180,8 @@ test('one-to-many replacement persists in order and retains neighboring objects'
   assert.notEqual(second.version, first.version)
   assert.deepEqual((await w.open()).document, after)
   assert.deepEqual(w.writes, [
-    { name: '/work/' + file, condition: { kind: 'createIfAbsent' } },
-    { name: '/work/' + file, condition: { kind: 'replaceIfVersion', version: first.version } }
+    { name: '/work/' + file, options: { createMode: 0o644, expected: { kind: 'createIfAbsent' } } },
+    { name: '/work/' + file, options: { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: first.version } } }
   ])
 })
 
@@ -252,9 +262,9 @@ test('atomic create and replace preconditions also protect the stat-to-write win
     const initial = replace ? await w.save(drawing(circle)) : undefined
     const write = w.fs.writeText
     const rival = { bytes: Buffer.from(toSVG(drawing(label))), version: 'rival-version' }
-    w.fs.writeText = async (name, svg, condition) => {
+    w.fs.writeText = async (name, svg, options) => {
       w.entries.set(name, rival)
-      return write(name, svg, condition)
+      return write(name, svg, options)
     }
     await assert.rejects(w.save(drawing(path), initial?.version), /concurrent write/)
     assert.equal(w.entries.get('/work/' + file), rival)
@@ -283,6 +293,49 @@ test('storage failures propagate without retrying as an unconditional overwrite'
   w.fs.stat = async () => { throw Object.assign(new Error('denied'), { code: 'FS_PERMISSION_DENIED' }) }
   await assert.rejects(w.save(drawing(path), version), /denied/)
   assert.equal(calls, 1)
+})
+
+test('creation, replacement and deletion guards reject races without a retry', async () => {
+  const name = '/work/' + file, bytes = Buffer.from(toSVG(drawing(label))), xml = value => Buffer.from(Uint8Array.from(value ?? [])).toString('utf8')
+  const write = async (caseName, version, reject) => {
+    const w = workspace()
+    const stat = w.fs.stat, original = w.fs.writeText
+    let refused
+    w.fs.stat = async () => (caseName === 'missing' ? undefined : { type: 'file', version: 'stale' })
+    w.fs.writeText = async (...args) => {
+      if (reject) throw Object.assign(Error(reject), { code: reject })
+      return original(...args)
+    }
+    try { await w.save(drawing(path), caseName === 'missing' ? 'v1' : version) } catch (error) { refused = error }
+    assert.ok(refused)
+    const statResult = await stat(name).catch(() => undefined)
+    assert.equal(w.entries.has(name), statResult !== undefined)
+  }
+  for (const mode of ['create', 'replace']) {
+    const probe = workspace()
+    const original = await probe.save(drawing(circle))
+    const known = mode === 'replace' ? (await probe.save(drawing(circle), original.version)).version : undefined
+    const before = [...probe.entries]
+    const entries = probe.entries
+    const orig = probe.fs.writeText
+    probe.fs.writeText = async (...args) => {
+      entries.clear()
+      for (const [key, val] of before) entries.set(key, { bytes: Uint8Array.from(val.bytes), version: val.version })
+      entries.set(name, { bytes, version: 'rival' })
+      return orig(...args)
+    }
+    const snapshot = () => entries.get(name)
+    probe.fs.stat = async () => { const e = snapshot(); return e && { type: 'file', size: e.bytes.length, version: e.version } }
+    await assert.rejects(probe.save(drawing(path), known))
+    assert.equal(probe.writes.at(-1).name, name)
+    assert.equal(mode === 'replace' ? before[0][1].version !== snapshot().version : before[0][1].version === snapshot().version, true)
+    assert.equal(entries.size, 1, `${mode}: no extra target`)
+    if (mode === 'replace') assert.deepEqual(Uint8Array.from(entries.get(name).bytes), new Uint8Array(bytes), `${mode}: loser must not overwrite`)
+    for (const reason of ['FS_NOT_OBSERVED', 'FS_STALE_VERSION']) await write(reason, 'v1', reason)
+  }
+  await write('missing', 'v1', false)
+  const gone = await write('missing', 'v1', false).then(() => true, () => false)
+  assert.equal(gone, true)
 })
 
 test('asynchronous containment denial stops reads and writes before stat', async () => {

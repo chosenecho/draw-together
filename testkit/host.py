@@ -40,7 +40,8 @@ def pack(cfg, repo, dest):
     out.mkdir(exist_ok=True)
     done = subprocess.run([str(runtime.npm_bin(cfg)), 'pack', '--json', '--ignore-scripts', '--pack-destination', str(out)],
                           cwd=repo, capture_output=True, text=True, env=runtime.node_env(cfg), check=True)
-    info = json.loads(done.stdout)[0]
+    result = json.loads(done.stdout)
+    info = result[0] if isinstance(result, list) else result[json.loads((Path(repo) / 'package.json').read_text(encoding='utf8'))['name']]
     archive = out / info['filename']
     digest = base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode('ascii')
     if info['integrity'] != 'sha512-' + digest:
@@ -105,11 +106,21 @@ class Host:
             {'name': 'tt-profile', 'private': True, 'dsh': {'profile': {'bundles': bundles}}, 'dependencies': deps},
             indent=2), encoding='utf8')
         m = self.cfg['model']
+        preset = self.profile_preset()
+        if preset:
+            preset_config = '- id: agent-preset-registry\n  config:\n    legacyEnabled: true\n    ' + preset + '\n'
+            self.preset = preset.split(':', 1)[1].strip()
+        else:
+            preset_config = ''
+            self.preset = 'ptc (默认)'
         (self.profile / 'cordis.patch.yml').write_text(f'''- id: agent-default-model
   config:
     provider: tt
     model: tt-model
-- id: llm-pi-ai
+- id: ui-settings-general
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+{preset_config}- id: llm-pi-ai
   config:
     providers:
       tt:
@@ -121,6 +132,9 @@ class Host:
             contextWindow: {m["context_window"]}
             maxTokens: {m["max_tokens"]}
             input: [text, image]
+- id: working-directory
+  config:
+    defaultDirectory: {json.dumps(str(self.work))}
 - id: working-directory-context
   disabled: true
 - id: session-title-llm
@@ -131,6 +145,15 @@ class Host:
         if self.fixtures:
             raise ValueError("drawing host scenarios do not define file fixtures")
 
+    def profile_preset(self):
+        """A scenario's named built-in mode; otherwise keep the bundle's default PTC."""
+        mode = self.cfg.get('scenario', {}).get('preset')
+        if mode is None or mode == 'default':
+            return None
+        if mode not in ('传统模式', '智能体模式'):
+            raise ValueError(f'unknown Alpha preset: {mode}')
+        return 'default: ' + {'传统模式': 'standard', '智能体模式': 'ptc'}[mode]
+
     def start(self):
         port = free_port(self.cfg['host']['first_port'])
         env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
@@ -140,7 +163,7 @@ class Host:
                    DSH_HOME=str(self.home / '.dsh'), TT_MODEL_KEY='tt-local', DSH_TELEMETRY_MODE='DISABLED',
                    NO_PROXY='*', PYTHONDONTWRITEBYTECODE='1')
         command = [str(runtime.node_bin(self.cfg)), '--require', str(KIT / 'loopback.cjs'), str(runtime.dsh_bin(self.cfg)),
-                   'web', '--no-open', '--host', '127.0.0.1', '--port', str(port)]
+                   '--profile', 'web', '--no-open', '--host', '127.0.0.1', '--port', str(port)]
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if platform.system() == 'Windows' else 0
         self.log_handle = self.log.open('w', encoding='utf8')
         self.proc = subprocess.Popen(command, cwd=self.work, env=env, stdout=self.log_handle,
