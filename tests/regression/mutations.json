@@ -1,0 +1,58 @@
+[
+  {
+    "id": "save-clears-redo",
+    "file": "state.mjs",
+    "before": "if(manual){restored=false;set({recovered:false})}",
+    "after": "history=history.slice(0,cursor+1);if(manual){restored=false;set({recovered:false})}",
+    "test": "product-regression.test.mjs",
+    "name": "保存中续画并撤销重做时迟到回执只确认旧快照，新修改和重做不丢"
+  },
+  {
+    "id": "save-drops-newer-edits",
+    "file": "state.mjs",
+    "before": "dirty:snapshot!==doc,saveConflict:false",
+    "after": "dirty:false,saveConflict:false",
+    "test": "product-regression.test.mjs",
+    "name": "保存中续画并撤销重做时迟到回执只确认旧快照，新修改和重做不丢"
+  },
+  {
+    "id": "redo-does-not-replay",
+    "file": "state.mjs",
+    "before": "if(s.canRedo)change(history[++cursor])",
+    "after": "if(s.canRedo)change(history[cursor])",
+    "test": "product-regression.test.mjs",
+    "name": "Property 历史快照、保存与无变化操作保持撤销重做和非目标对象"
+  },
+  {
+    "id": "new-edit-keeps-future",
+    "file": "state.mjs",
+    "before": "history=history.slice(0,cursor+1)",
+    "after": "history=history.slice()",
+    "test": "product-regression.test.mjs",
+    "name": "Property 历史快照、保存与无变化操作保持撤销重做和非目标对象"
+  },
+  {
+    "id": "work-switch-reuses-generation",
+    "file": "state.mjs",
+    "before": "history=[doc];cursor=0;generation=token();restored=false",
+    "after": "history=[doc];cursor=0;restored=false",
+    "test": "product-regression.test.mjs",
+    "name": "Property 换作与另存副本隔离旧快照和旧轮次且不改动新作品与原文件"
+  },
+  {
+    "id": "copy-reuses-generation",
+    "file": "state.mjs",
+    "before": "if(copy||ownedTurn&&requestPath&&path!==requestPath){",
+    "after": "if(ownedTurn&&requestPath&&path!==requestPath){",
+    "test": "product-regression.test.mjs",
+    "name": "Property 换作与另存副本隔离旧快照和旧轮次且不改动新作品与原文件"
+  },
+  {
+    "id": "stale-stream-frame-accepted",
+    "file": "replica.mjs",
+    "before": "if(frame.seq<sequence)return",
+    "after": "if(false&&frame.seq<sequence)return",
+    "test": "product-regression.test.mjs",
+    "name": "DT17 late save reply after peer edit cannot overwrite newer state and undo-redo continue"
+  }
+]

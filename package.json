@@ -7,6 +7,8 @@
   "private": false,
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
+    "test:mutation": "python -X utf8 -B tests/regression/probes.py mutation",
+    "test:property": "python -X utf8 -B tests/regression/probes.py property",
     "regression": "python -X utf8 -B tests/regression/run.py",
     "baseline:update": "python -X utf8 -B tests/regression/run.py --update",
     "build": "esbuild client.js --bundle --minify --outfile=bundle.js && esbuild service.ts --target=node20 --format=esm --outfile=service.mjs && esbuild observe.mjs --bundle --global-name=Observe --outfile=observe.js",
