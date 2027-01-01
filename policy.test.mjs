@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {writeDrawing} from './files.mjs'
 import {createDocument} from './model.mjs'
 
-test('workspace writes carry createMode, the expected guard, live signal and session sandbox policy', async () => {
+test('workspace writes carry the RC write intent, live signal and session sandbox policy', async () => {
   const session = { id: 's' }, policy = { mode: 'workspace-write', workspaceRoot: '/selected' }
   const calls = [], versions = new Map(), controller = new AbortController()
   const ctx = {
@@ -19,10 +19,9 @@ test('workspace writes carry createMode, the expected guard, live signal and ses
       writeText: async (p, text, options, signal, actual) => {
         assert.equal(signal, controller.signal)
         assert.equal(actual, policy)
-        assert.deepEqual(Object.keys(options).sort(), ['createMode', 'expected'])
-        assert.equal(options.createMode, 0o644)
+        assert.deepEqual(Object.keys(options).sort(), versions.has(p) ? ['kind', 'version'] : ['kind'])
         const expected = versions.has(p) ? { kind: 'replaceIfVersion', version: versions.get(p) } : { kind: 'createIfAbsent' }
-        assert.deepEqual(options.expected, expected)
+        assert.deepEqual(options, expected)
         calls.push(options)
         if (actual.mode === 'read-only') throw Error('denied')
         const version = String(calls.length)
@@ -35,8 +34,8 @@ test('workspace writes carry createMode, the expected guard, live signal and ses
   const first = await save()
   const second = await save(first.version)
   assert.deepEqual(calls, [
-    { createMode: 0o644, expected: { kind: 'createIfAbsent' } },
-    { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: first.version } },
+    { kind: 'createIfAbsent' },
+    { kind: 'replaceIfVersion', version: first.version },
   ])
   policy.mode = 'read-only'
   await assert.rejects(save(second.version), /denied/)

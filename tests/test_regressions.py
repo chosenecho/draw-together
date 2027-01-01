@@ -56,9 +56,10 @@ class ScenarioTests(unittest.TestCase):
             self.assertNotIn('allowed_tools', case)
             self.assertFalse(any('script' in step for step in case['steps']))
 
-    def test_default_host_leaves_only_ptc_available(self):
+    def test_default_host_uses_standard_without_override(self):
         cfg = {'model': {'context_window': 1000000, 'max_tokens': 131072}}
         for case in ({}, {'preset': 'default'}):
+            cfg['scenario'] = case
             with TemporaryDirectory() as tmp:
                 h = host.Host(cfg, tmp, [], 'http://127.0.0.1:1', [])
                 with patch.object(host, 'runtime') as runtime, patch.object(host, 'link_dir'), \
@@ -73,10 +74,10 @@ class ScenarioTests(unittest.TestCase):
                 rows = yaml.safe_load((h.profile / 'cordis.patch.yml').read_text(encoding='utf8'))
                 self.assertNotIn('agent-preset-registry', [row['id'] for row in rows], case)
                 self.assertIn({'id': 'ui-settings-general', 'config': {'welcomeNoticeVersion': '2026-09-28.1'}}, rows)
-                self.assertEqual(h.preset, 'ptc (默认)')
+                self.assertEqual(h.preset, 'standard (默认)')
 
     def test_explicit_host_preset_and_cli_override(self):
-        for name, key in (('传统模式', 'standard'), ('智能体模式', 'ptc')):
+        for name, key in (('标准模式', 'standard'), ('PTC 模式', 'ptc')):
             config = {'scenario': {'preset': name}}
             h = host.Host.__new__(host.Host)
             h.cfg = config
@@ -99,10 +100,10 @@ class ScenarioTests(unittest.TestCase):
                         h.prepare()
                 rows = yaml.safe_load((h.profile / 'cordis.patch.yml').read_text(encoding='utf8'))
                 registry = next(row for row in rows if row['id'] == 'agent-preset-registry')
-                self.assertEqual(registry['config'], {'default': key, 'legacyEnabled': True})
+                self.assertEqual(registry['config'], {'default': key})
         h = host.Host.__new__(host.Host)
         h.cfg = {'scenario': {'preset': 'unregistered'}}
-        with self.assertRaisesRegex(ValueError, 'unknown Alpha preset'):
+        with self.assertRaisesRegex(ValueError, 'unknown RC preset'):
             h.profile_preset()
         import tt
         for level in ('L3', 'L4'):
@@ -120,21 +121,37 @@ class ScenarioTests(unittest.TestCase):
                     with patch('builtins.print'):
                         case.pop('preset', None)
                         self.assertEqual(tt.test(args), 0)
-                        self.assertEqual(seen[0]['preset'], '智能体模式')
-                        self.assertNotIn('preset', scenario.load(CASES, case='drawing-P02-default-ptc')[0])
+                        self.assertEqual(seen[0]['preset'], 'PTC 模式')
+                        self.assertEqual(scenario.load(CASES, case='drawing-P02-default-ptc')[0]['preset'], 'PTC 模式')
                         with self.assertRaises(SystemExit):
-                            case['preset'] = '传统模式'
+                            case['preset'] = '标准模式'
                             tt.test(args)
+
+    def test_rc_drawing_tool_offers_follow_preset(self):
+        want = {'offered': ['drawing_canvas']}
+        for config, required, rejected in [
+            ({}, {'drawing_canvas', 'drawing_run_code'}, {'run_code'}),
+            ({'preset': 'PTC 模式'}, {'run_code'}, {'run_code', 'drawing_canvas'}),
+        ]:
+            with self.subTest(config=config):
+                session = scenario.Session({}, 'L3', config, ROOT)
+                model = SimpleNamespace(turn=1, offered={1: required}, last_reply='')
+                session._check(MagicMock(), None, model, {'tool_calls': []}, want, {})
+                model.offered[1] = rejected
+                with self.assertRaisesRegex(scenario.StepFailed, 'tools not offered|expected only run_code'):
+                    session._check(MagicMock(), None, model, {'tool_calls': []}, want, {})
 
     def test_default_selector_does_not_make_a_choice(self):
         s = scenario.Session({}, 'L3', {}, ROOT)
         with patch.object(scenario, 'expect') as check:
-            s._select_preset(MagicMock())
-        check.return_value.to_have_count.assert_called_once_with(0, timeout=5000)
-        check.return_value.to_be_visible.assert_not_called()
-        s._select_preset(MagicMock(), keep_preset=True)
-        self.assertEqual(check.return_value.to_have_count.call_count, 1)
-        with self.assertRaisesRegex(scenario.StepFailed, 'unknown Alpha preset'):
+            page = MagicMock()
+            s._select_preset(page)
+            check.return_value.to_be_visible.assert_called_once_with(timeout=5000)
+            self.assertTrue(page.get_by_role.call_args.kwargs['name'].fullmatch('标准模式'))
+            page.get_by_role.return_value.click.assert_not_called()
+            s._select_preset(page, keep_preset=True)
+            self.assertEqual(check.call_count, 1)
+        with self.assertRaisesRegex(scenario.StepFailed, 'unknown RC preset'):
             scenario.Session({}, 'L3', {'preset': '传统'}, ROOT)._select_preset(MagicMock())
 
     def test_unexpected_tool_and_nested_error_are_rejected(self):
@@ -152,7 +169,7 @@ class ScenarioTests(unittest.TestCase):
         self.check({'allow_tool_errors': True, 'tools': [{'name': 'run_code', 'args': {'other': 'x'}, 'result_contains': ['error']}]},
                    calls=[{'name': 'run_code', 'args': {'other': 'x'}, 'result': '{"error":[{"code":"INVALID_OBJECTS"}]}'}])
 
-    def test_alpha_web_launch_uses_the_named_profile(self):
+    def test_rc_web_launch_uses_the_named_profile(self):
         with TemporaryDirectory() as tmp:
             h = host.Host({'runtime': {'cache': tmp}, 'host': {'first_port': 19056, 'startup_seconds': 5}},
                           Path(tmp) / 'evidence', [], 'http://127.0.0.1:1', [])
@@ -316,13 +333,13 @@ class ScenarioTests(unittest.TestCase):
         page.locator.return_value.all_inner_texts.return_value = []
         page.screenshot.side_effect = [None, scenario.PlaywrightTimeoutError('synthetic screenshot timeout')]
         case = dict(id='shot', file=Path(__file__), plugins=[], steps=[{}, {'say': 'test', **step}, {}])
-        cfg = {'runtime': {'dsh': '0.4.0-rc.1'}, 'host': {'locale': 'zh-CN'}}
+        cfg = {'runtime': {'dsh': '0.4.0-rc.2'}, 'host': {'locale': 'zh-CN'}}
         with TemporaryDirectory() as tmp, patch.object(scenario, 'ModelServer', return_value=model), \
                 patch.object(scenario, 'Host') as host, patch.object(scenario, 'sync_playwright') as pw, \
                 patch.object(scenario.Session, '_open'), patch.object(scenario, 'time') as clock, \
                 patch.object(scenario.Session, '_select_preset'):
             host.return_value.builds = []
-            host.return_value.preset = 'ptc (默认)'
+            host.return_value.preset = 'standard (默认)'
             browser = pw.return_value.__enter__.return_value.chromium.launch.return_value
             browser.new_context.return_value.new_page.return_value = page
             clock.monotonic.side_effect = [0, 0, 0, 0, 1, 91, 91]

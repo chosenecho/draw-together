@@ -3,7 +3,7 @@ level: L4
 title: standard 预设通过 DSH 代码入口绘制可编辑图形
 plugins: [drawing]
 covers: [P02]
-preset: 传统模式
+preset: 标准模式
 steps:
   - say: 请查看当前画布。
     expect:

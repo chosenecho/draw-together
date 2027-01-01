@@ -3,7 +3,7 @@ level: L3
 title: standard 预设用绘画代码观察和局部修改
 plugins: [drawing]
 covers: [P02]
-preset: 传统模式
+preset: 标准模式
 steps:
   - say: 查看当前画布的摘要。
     script:

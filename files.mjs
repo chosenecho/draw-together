@@ -60,7 +60,7 @@ export async function writeDrawing(ctx,sid,path,doc,version,signal,baseline){
  if(policyService && !session)throw Error('会话不可用')
  const policy=policyService?.resolve({session})
  signal?.throwIfAborted()
- const saved=await ctx.fs.writeText(file,svg,{createMode:0o644,expected:replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'}},signal,policy)
+ const saved=await ctx.fs.writeText(file,svg,replace?{kind:'replaceIfVersion',version}:{kind:'createIfAbsent'},signal,policy)
  if(baseline)Object.assign(baseline,{path,version:saved.version,digest:digest(svg)})
  return {version:saved.version,path}
 }

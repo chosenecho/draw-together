@@ -37,7 +37,7 @@ def test(args):
         if args.preset:
             if 'preset' in case:
                 raise SystemExit('--preset cannot override a scenario\'s explicit mode')
-            case['preset'] = {'standard':'传统模式', 'ptc':'智能体模式'}[args.preset]
+            case['preset'] = {'standard':'标准模式', 'ptc':'PTC 模式'}[args.preset]
         result = scenario.Session(cfg, args.level, case, out / case["id"]).run()
         print(json.dumps(result, ensure_ascii=False))
         status |= result.get("status") != "pass"

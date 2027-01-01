@@ -3,7 +3,7 @@ level: L3
 title: ptc 预设用原生 run_code 观察和局部修改
 plugins: [drawing]
 covers: [P02]
-preset: 智能体模式
+preset: PTC 模式
 steps:
   - say: 查看当前画布的摘要。
     script:

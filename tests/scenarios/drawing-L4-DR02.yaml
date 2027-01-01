@@ -3,7 +3,7 @@ level: L4
 title: DR-02 接续用户手绘
 plugins: [drawing]
 covers: [DR-02]
-preset: 传统模式
+preset: 标准模式
 steps:
   - say: 请打开画布。
     expect:

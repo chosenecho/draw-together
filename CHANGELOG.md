@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.3](https://github.com/ChosenEcho/draw-together/compare/v0.7.2...v0.7.3) - 2027-01-01
+
+- 本维护版仅支持 DSH `0.4.0-rc.2`，绘画功能不变。
+- 加强工作区路径、保存冲突、撤销重做和切换作品的回归检查，补充属性测试和变异测试。
+
 ## [0.7.2](https://github.com/ChosenEcho/draw-together/compare/v0.7.1...v0.7.2) - 2026-12-29
 
 - 新增对 DSH `0.4.0-rc.2` 的支持，继续支持 `0.4.0-rc.1`。

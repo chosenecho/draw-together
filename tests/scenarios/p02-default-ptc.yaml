@@ -1,6 +1,7 @@
 id: drawing-P02-default-ptc
 level: L3
-title: 默认智能体模式通过原生 run_code 分轮绘画、撤销和重做
+preset: PTC 模式
+title: 将 PTC 模式设为默认后通过原生 run_code 分轮绘画、撤销和重做
 plugins: [drawing]
 covers: [P02]
 steps:

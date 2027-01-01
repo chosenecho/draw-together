@@ -123,7 +123,7 @@ class Session:
         self.cfg, self.level, self.scenario, self.out = cfg, level, scenario, out
         self.mode = 'scripted' if level == 'L3' else 'relay'
         self.captures = {}
-        self.preset = 'ptc (默认)'
+        self.preset = 'standard (默认)'
 
     def run(self):
         sc = self.scenario
@@ -137,7 +137,7 @@ class Session:
         result['evidence'] = str(self.out)
         result['scenario_sha256'] = digest(sc['file'])
         model = ModelServer({**self.cfg, 'preset': sc.get('preset')}, self.mode)
-        self.preset = 'ptc (默认)'
+        self.preset = 'standard (默认)'
         host = Host({**self.cfg, 'scenario': sc}, self.out / 'host', sc['plugins'], model.base_url, sc.get('fixtures', []))
         try:
             host.prepare()
@@ -186,7 +186,7 @@ class Session:
         result['models'] = sorted(model.models)
         result['model_errors'] = list(model.errors)
         # Report the host configuration actually selected, including failed starts.
-        result['preset'] = self.preset + (' (界面已显式选择)' if sc.get('preset', 'default') != 'default' else ' (界面无选择器)')
+        result['preset'] = self.preset
         (self.out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')
         return result
 
@@ -214,15 +214,12 @@ class Session:
     def _select_preset(self, page, keep_preset=False):
         mode = self.scenario.get('preset', 'default')
         if mode == 'default':
-            if not keep_preset:
-                expect(page.get_by_role('button', name=re.compile('^(?:传统模式|智能体模式)$'))).to_have_count(0, timeout=5000)
-            return
-        if mode not in ('传统模式', '智能体模式'):
-            raise StepFailed(f'unknown Alpha preset: {mode}')
-        trigger = page.get_by_role('button', name=re.compile('^(?:传统模式|智能体模式)$')).first
-        trigger.click()
-        page.get_by_role('menuitem', name=re.compile(re.escape(mode))).first.click()
-        expect(page.get_by_role('button', name=re.compile(re.escape(mode)))).to_be_visible(timeout=5000)
+            if keep_preset:
+                return
+            mode = '标准模式'
+        if mode not in ('标准模式', 'PTC 模式'):
+            raise StepFailed(f'unknown RC preset: {mode}')
+        expect(page.get_by_role('button', name=re.compile('^' + re.escape(mode) + '$')).first).to_be_visible(timeout=5000)
 
     def _step(self, page, host, model, index, step):
         start = time.monotonic()
@@ -492,7 +489,7 @@ class Session:
             allowed = self.scenario.get('allowed_tools')
             if allowed is not None and any(c['name'] not in allowed for c in calls):
                 raise StepFailed('unexpected inner tool')
-            if self.scenario.get('preset') != '传统模式' and (calls or expected_tools):
+            if self.scenario.get('preset') == 'PTC 模式' and (calls or expected_tools):
                 if offered != {'run_code'}:
                     raise StepFailed(f'expected only run_code, got {sorted(offered)}')
                 if 'drawing_canvas' in expected_tools:

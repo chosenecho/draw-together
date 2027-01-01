@@ -108,11 +108,11 @@ class Host:
         m = self.cfg['model']
         preset = self.profile_preset()
         if preset:
-            preset_config = '- id: agent-preset-registry\n  config:\n    legacyEnabled: true\n    ' + preset + '\n'
+            preset_config = '- id: agent-preset-registry\n  config:\n    ' + preset + '\n'
             self.preset = preset.split(':', 1)[1].strip()
         else:
             preset_config = ''
-            self.preset = 'ptc (默认)'
+            self.preset = 'standard (默认)'
         (self.profile / 'cordis.patch.yml').write_text(f'''- id: agent-default-model
   config:
     provider: tt
@@ -146,13 +146,13 @@ class Host:
             raise ValueError("drawing host scenarios do not define file fixtures")
 
     def profile_preset(self):
-        """A scenario's named built-in mode; otherwise keep the bundle's default PTC."""
+        """A scenario's named built-in mode; otherwise keep the bundle's default Standard mode."""
         mode = self.cfg.get('scenario', {}).get('preset')
         if mode is None or mode == 'default':
             return None
-        if mode not in ('传统模式', '智能体模式'):
-            raise ValueError(f'unknown Alpha preset: {mode}')
-        return 'default: ' + {'传统模式': 'standard', '智能体模式': 'ptc'}[mode]
+        if mode not in ('标准模式', 'PTC 模式'):
+            raise ValueError(f'unknown RC preset: {mode}')
+        return 'default: ' + {'标准模式': 'standard', 'PTC 模式': 'ptc'}[mode]
 
     def start(self):
         port = free_port(self.cfg['host']['first_port'])

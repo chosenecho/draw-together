@@ -216,7 +216,7 @@ class ModelServer:
             time.sleep(step.get('interval_ms', 1000) / 1000)
         elif step and step.get('delay_ms'):
             time.sleep(step['delay_ms'] / 1000)
-        nested = step and step['tool'] == 'drawing_canvas' and self.cfg.get('preset') != '传统模式'
+        nested = step and step['tool'] == 'drawing_canvas' and self.cfg.get('preset') == 'PTC 模式'
         if step and ('run_code' if nested else step['tool']) not in body['_offered']:
             self.errors.append(f'scripted tool {step["tool"]} not offered by host')
             step = None

@@ -27,9 +27,9 @@ L4 会向 `env.toml` 配置的网关发送真实模型请求。例如，以下�
 python -B testkit/tt.py test --level L4 --preset standard --case DR-08
 ```
 
-Alpha 候选的 `--preset standard` 与 `--preset ptc` 仍表示宿主预设 ID，中文名称按 `0.4.1-alpha.1` 分别为「传统模式」和「智能体模式」。前者核对 `drawing_canvas`、`drawing_run_code`，后者核对原生 `run_code`；不要将这些中文名称用于正式 RC。
+历史记录：Alpha 候选的 `--preset standard` 与 `--preset ptc` 仍表示宿主预设 ID，中文名称按 `0.4.1-alpha.1` 分别为「传统模式」和「智能体模式」。前者核对 `drawing_canvas`、`drawing_run_code`，后者核对原生 `run_code`；不要将这些中文名称用于正式 RC。
 
-没有指定预设时，隔离宿主沿用默认智能体模式。L3 脚本中的每次 `drawing_canvas` 调用对应一个原生 `run_code` 程序。运行器保存外层回执，解析内层返回，再核对参数、对象编号、调用顺序与中断时机。原生程序脚本直接运行。显式传统模式使用直调工具。`--preset` 只适用于未固定模式的场景。L4 不改写模型请求。选做场景不计入 L0–L2 工程回归。
+RC.2 默认使用标准模式，直接调用工具。显式指定 `--preset ptc` 或场景指定「PTC 模式」时，隔离配置将其设为默认预设。此时 L3 脚本中的每次 `drawing_canvas` 调用对应一个原生 `run_code` 程序。运行器保存外层回执，解析内层返回，再核对参数、对象编号、调用顺序与中断时机。原生程序脚本直接运行。`--preset` 只适用于未固定模式的场景。L4 不改写模型请求。选做场景不计入 L0–L2 工程回归。
 
 测试模型的上下文窗口为 1000000 个 token，单次输出上限默认 128K（131072 个 token，含计入输出的推理）。实际请求上限由宿主计算。功能测试不设累计用量预算，用量缺失标为未知，不影响功能判定。
 

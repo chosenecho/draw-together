@@ -5,8 +5,8 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-assert.equal(pkg.engines.dsh, '0.4.1-alpha.1')
-assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '4.3.1-alpha.1')
+assert.equal(pkg.engines.dsh, '0.4.0-rc.2')
+assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '4.3.0')
 for (const [name, version] of Object.entries(pkg.peerDependencies)) {
   if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(version, pkg.engines.dsh, name)
 }

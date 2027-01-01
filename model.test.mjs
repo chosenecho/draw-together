@@ -143,11 +143,8 @@ function workspace() {
     async readBytes(name) { return entries.get(name).bytes },
     async writeText(name, svg, options) {
       writes.push({ name, options })
-      if (options.createMode !== 0o644) throw new Error('not 0o644')
-      if (!options.expected && options.kind) throw Error('FS_INVALID_ARGUMENT')
-      if (Object.keys(options).some(key => !['createMode', 'expected'].includes(key))) throw new Error('FS_INVALID_ARGUMENT')
-      const condition = options.expected
-      if (!condition?.kind) throw new Error('FS_INVALID_ARGUMENT')
+      const condition = options
+      if (!['createIfAbsent', 'replaceIfVersion'].includes(condition?.kind)) throw new Error('FS_INVALID_ARGUMENT')
       if (condition.kind === 'createIfAbsent' && Object.keys(condition).length !== 1) throw new Error('FS_INVALID_ARGUMENT')
       if (condition.kind === 'replaceIfVersion' && (typeof condition.version !== 'string' || Object.keys(condition).length !== 2)) throw new Error('FS_INVALID_ARGUMENT')
       const current = entries.get(name)
@@ -180,8 +177,8 @@ test('one-to-many replacement persists in order and retains neighboring objects'
   assert.notEqual(second.version, first.version)
   assert.deepEqual((await w.open()).document, after)
   assert.deepEqual(w.writes, [
-    { name: '/work/' + file, options: { createMode: 0o644, expected: { kind: 'createIfAbsent' } } },
-    { name: '/work/' + file, options: { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: first.version } } }
+    { name: '/work/' + file, options: { kind: 'createIfAbsent' } },
+    { name: '/work/' + file, options: { kind: 'replaceIfVersion', version: first.version } }
   ])
 })
 

@@ -3,7 +3,7 @@ level: L4
 title: DR-01 复杂自然语言绘画、讨论与局部修改
 plugins: [drawing]
 covers: [DR-01]
-preset: 传统模式
+preset: 标准模式
 steps:
   - say: 在空画布上画一只坐在月亮下的猫，直接画出来，不要只给文字建议。
     do:
