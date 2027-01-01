@@ -34,7 +34,7 @@ steps:
       - {wait: 1200}
       - {capture_canvas: guides}
     expect: {canvas: [{objects: 6}]}
-  - say: 请画一幅简单的风景。在我圈的地方画太阳，箭头指的地方画只飞鸟，把下面的轮廓变成一座绿色的山。右下角打叉的短横线删掉。
+  - say: 请画一幅简单的风景。在我圈的地方画太阳，箭头指的地方画只飞鸟，把下面的轮廓变成一座绿色的山。右下角打叉的短横线删掉。完成后请移除原来的圈、箭头、轮廓和叉号。
     expect:
       canvas: [{min_objects: 3}]
       captures_removed: [guides]

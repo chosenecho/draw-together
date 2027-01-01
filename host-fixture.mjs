@@ -4,10 +4,10 @@ const source=(await readFile(new URL('./index.mjs',import.meta.url),'utf8'))
  .replace(/from '([.][/][^']+)'/g,(_,path)=>'from '+JSON.stringify(new URL(path,import.meta.url).href))
 const {apply}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 
-export function fixture(t,{rows=new Map(),render,saveImage}={}){
+export function fixture(t,{rows=new Map(),render,saveImage,systemPrompt={section(){},context(){}}}={}){
  const events=new Map(),files=new Map()
  let tool
- const ctx={on:(name,f)=>events.set(name,f),effect:f=>f(),systemPrompt:{section(){},context(){}},
+ const ctx={on:(name,f)=>events.set(name,f),effect:f=>f(),systemPrompt,
   tools:{register:v=>{tool=v}},sessions:{get:id=>['A','B'].includes(id)},
   workspaceFiles:{scopeOf:async id=>ctx.sessions.get(id)?{sessionId:id,roots:[{host:{kind:'local'},rootDir:'/workspace'}]}:undefined},
   attachments:{saveImage:saveImage??(async()=>({id:'png'}))},

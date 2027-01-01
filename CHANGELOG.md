@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.4](https://github.com/ChosenEcho/draw-together/compare/v0.7.3...v0.7.4) - 2027-01-01
+
+- 由模型结合画面和对话理解圈线、标记和手绘素材的用途，取消默认删除标记的处理。
+- 保留用户指定的内容，避免误删用途不明的笔画。
+
 ## [0.7.3](https://github.com/ChosenEcho/draw-together/compare/v0.7.2...v0.7.3) - 2027-01-01
 
 - 本维护版仅支持 DSH `0.4.0-rc.2`，绘画功能不变。

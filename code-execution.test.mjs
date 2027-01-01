@@ -2,6 +2,28 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {CODE_EXECUTION,drawingRunCodeDescription,drawingRunCodeGuidance,mountDrawingRunCode} from './code-execution.mjs'
 
+import {fixture} from './host-fixture.mjs'
+
+test('stroke decisions use the image and conversation across drawing prompt surfaces',async t=>{
+  const sections=[],contexts=[]
+  const canvas=fixture(t,{systemPrompt:{section:p=>sections.push(p),context:p=>contexts.push(p)}})
+  const guidance=sections.find(p=>p.name==='dsh-drawing-guidance').text
+  assert.match(guidance,/image and conversation.*keep, modify or remove/)
+  assert.match(guidance,/explicit keep or remove/)
+  assert.match(guidance,/Preserve unrelated or uncertain strokes/)
+  assert.match(guidance,/Shape, position or recency alone never justify deletion/)
+  assert.match(guidance,/keep it until the associated edit is complete/)
+  const work=await canvas.host.get('A')
+  work.visible=()=>true
+  const views=contexts.map(p=>p.text(canvas.agent))
+  assert.match(views.join(' '),/revision/)
+  const surfaces=[...sections.map(p=>p.text),...views,canvas.tool.description,
+    drawingRunCodeDescription(),drawingRunCodeGuidance()]
+  for(const text of surfaces){
+    assert.doesNotMatch(text,/even if cleanup|replace only those guide|replace rough outlines|crossed-out|target and mark together|plant trees along/i)
+  }
+})
+
 function harness(initial='standard'){
   const agents=[],handlers=new Map(),included=[],prompts=[],scopes=[]
   const preset=new Map(),presetCallbacks=[]

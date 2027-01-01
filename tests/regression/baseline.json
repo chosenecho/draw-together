@@ -11,7 +11,8 @@
       "ptc agents do not receive a second program entry",
       "standard gets a drawing-only drawing_run_code registry",
       "standard registration follows the optional preset registry lifecycle",
-      "stopping a standard drawing program leaves other sessions and the caller signal live"
+      "stopping a standard drawing program leaves other sessions and the caller signal live",
+      "stroke decisions use the image and conversation across drawing prompt surfaces"
     ],
     "desktop-http.test.mjs": [
       "inaccessible session cannot be loaded or subscribed",
@@ -297,10 +298,10 @@
   },
   "testSources": {
     "audit.test.mjs": "6ea35277ff3bec85582778c5bed4549d49ed80c6203edd2803a04fef7cd15af2",
-    "code-execution.test.mjs": "4f0c3731d4beada9857c4ddc7b9db71f4b5253a279aaf82eed9914677c07bbd2",
+    "code-execution.test.mjs": "26d6e29ade6cc9053f6240b2795779748422ed5226cde7fc2935892cef64d8bc",
     "desktop-http.test.mjs": "f36f7516b5926997874353c8a69c40af080e74e6d6bf118857e5f2777b7cdf67",
     "history.test.mjs": "7f09cefc7c969f1aa57b82b9f2da711fe3a874325a73636eacf15fd4d30c0249",
-    "host-fixture.mjs": "865a6596a73e8a9dbdcb8b2bd715ecb0f1e4c2a6c78be8038c24b585a851ac5b",
+    "host-fixture.mjs": "f6afb0e855d91825de2f751be4d5ea2136301f2859c68db79cfe529962febb5c",
     "migration.test.mjs": "51bff249609d5bc7e6f4519b057a5d853841084fa114a5d18e71069f23f2ae65",
     "model.test.mjs": "1269f7dd4f69bbbfdb84ba9d97534c8dfd9a467bbe1bb1fd4ffeffbe7f471bd4",
     "observe.test.mjs": "3500476d087ebfaa7758072bcf6257e7396dafd5f3103bc3a469031eb6d02b65",

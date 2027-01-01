@@ -15,7 +15,7 @@ steps:
       - {capture_canvas: line}
     expect:
       canvas: [{objects: 1}]
-  - say: 在我画线的地方加一道木篱笆。
+  - say: 请把我画的线换成一道木篱笆。
     script:
       - {tool: drawing_canvas, args: {action: read}}
       - tool: drawing_canvas
